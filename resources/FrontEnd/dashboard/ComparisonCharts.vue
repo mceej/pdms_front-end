@@ -28,23 +28,24 @@
           <span class="date-placeholder">To</span>
           <input :value="dateTo" type="date" aria-label="Progress end date" @change="onManualDate('update:dateTo', $event.target.value)" />
         </div>
-        <button
-          type="button"
-          :class="['apply-filter', { pending: hasPendingRange }]"
-          :title="hasPendingRange ? 'Apply the dates you picked' : 'Dates are already applied'"
-          @click="emit('apply')"
-        >
-          Apply
-        </button>
-        <button
-          v-if="dateFrom || dateTo"
-          type="button"
-          class="clear-range"
-          title="Show every date again"
-          @click="emit('clear')"
-        >
-          Clear
-        </button>
+        <div v-if="dateFrom || dateTo" class="date-actions">
+          <button
+            type="button"
+            class="apply-filter"
+            :title="hasPendingRange ? 'Apply the dates you picked' : 'Dates are already applied'"
+            @click="emit('apply')"
+          >
+            Apply
+          </button>
+          <button
+            type="button"
+            class="clear-range"
+            title="Show every date again"
+            @click="emit('clear')"
+          >
+            Clear
+          </button>
+        </div>
       </div>
     </div>
 
@@ -372,13 +373,18 @@ const formatPercent = (value) => `${Number(Number(value).toFixed(2))}%`;
 
 .apply-filter {
   min-width: 90px;
-  border-radius: 6px;
-  background: #fff;
-  color: #4b5563;
-  border-color: #d1d5db;
 }
 
-.apply-filter:hover { background: #f3f4f6; }
+.apply-filter:hover,
+.clear-range:hover {
+  background: #f3f4f6;
+}
+
+.date-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 
 .chart-layout {
   display: grid;
@@ -520,26 +526,20 @@ const formatPercent = (value) => `${Number(Number(value).toFixed(2))}%`;
   .donut-label { font-size: 0.7rem; }
 }
 
-.apply-filter.pending {
-  background: #e5e7eb;
-  color: #1f2937;
-  border-color: #9ca3af;
-  box-shadow: 0 0 0 3px rgba(107, 114, 128, 0.15);
-}
-
 .clear-range {
-  min-height: 30px;
-  padding: 0 10px;
+  min-width: 76px;
+  height: 40px;
+  padding: 6px 16px;
   border: 1px solid #d1d5db;
   border-radius: 6px;
   background: #fff;
   color: #4b5563;
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  box-sizing: border-box;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.clear-range:hover {
-  background: #f3f4f6;
-}
-</style>ff
+</style>

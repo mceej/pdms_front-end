@@ -61,7 +61,6 @@
                             <th>Type of Assistance</th>
                         </template>
                         <th>Target Beneficiary</th>
-                        <th>Target Disbursement</th>
                         <th>Payout Site</th>
                         <th>Date Start</th>
                         <th>Date End</th>
@@ -70,7 +69,7 @@
                 </thead>
                 <tbody>
                     <tr v-if="isLoading" class="table-note">
-                        <td :colspan="8">Loading targets…</td>
+                        <td colspan="7">Loading targets…</td>
                     </tr>
                     <tr v-for="target in visibleTargets" :key="target.id">
                         <td v-if="isDrmd">{{ target.payoutType }}</td>
@@ -80,7 +79,6 @@
                             <td>{{ target.assistanceType }}</td>
                         </template>
                         <td>{{ formatAmount(target.targetBeneficiary) }}</td>
-                        <td>{{ formatAmount(target.targetDisbursement) }}</td>
                         <td v-if="isDrmd">{{ target.payoutSite }}</td>
                         <td v-else class="payout-cell">
                             <button
@@ -116,7 +114,7 @@
                         </td>
                     </tr>
                     <tr v-if="!isLoading && visibleTargets.length === 0">
-                        <td class="empty-targets" :colspan="8">No targets found.</td>
+                        <td class="empty-targets" colspan="7">No targets found.</td>
                     </tr>
                 </tbody>
             </table>
@@ -158,15 +156,16 @@
                 </label>
                 <label v-if="!isDrmd">
                     Type of Assistance
-                    <input v-model="targetDraft.assistanceType" required />
+                    <select v-model="targetDraft.assistanceType" class="program-type-select" required>
+                        <option value="" disabled>Select type of assistance</option>
+                        <option v-for="option in assistanceTypes" :key="option">{{ option }}</option>
+                        <option v-if="legacyAssistanceType">{{ legacyAssistanceType }}</option>
+                    </select>
                 </label>
                 <label>
                     Target Beneficiary
-                    <input v-model.number="targetDraft.targetBeneficiary" type="number" min="0" required />
-                </label>
-                <label>
-                    Target Disbursement
-                    <input v-model.number="targetDraft.targetDisbursement" type="number" min="0" required />
+                    <input v-model.number="targetDraft.targetBeneficiary" type="number" min="0" step="1" required />
+                    <span v-if="beneficiaryError" class="save-error" role="alert">{{ beneficiaryError }}</span>
                 </label>
                 <label v-if="isDrmd">
                     Payout Site
@@ -237,12 +236,13 @@
                 </label>
                 <label>
                     Date End
-                    <input v-model="targetDraft.dateEnd" type="date" required />
+                    <input v-model="targetDraft.dateEnd" type="date" :min="targetDraft.dateStart" required />
+                    <span v-if="dateError" class="save-error" role="alert">{{ dateError }}</span>
                 </label>
                 <p v-if="saveError" class="save-error">{{ saveError }}</p>
                 <div class="dialog-actions">
                     <button type="button" class="cancel-button" @click="closeTargetDialog">Cancel</button>
-                    <button type="submit" class="save-target-button" :disabled="isSaving">
+                    <button type="submit" class="save-target-button" :disabled="isSaving || !isFormValid">
                         {{ editingTargetId === null ? 'Add Target' : 'Save Changes' }}
                     </button>
                 </div>
@@ -268,7 +268,7 @@
                     <button type="button" class="cancel-button" @click="pendingTargetSave = null">
                         Cancel
                     </button>
-                    <button type="button" class="save-target-button" @click="confirmTargetSave">
+                    <button type="button" class="save-target-button" :disabled="isSaving" @click="confirmTargetSave">
                         {{ pendingTargetSave.isNew ? 'Save Target' : 'Save Changes' }}
                     </button>
                 </div>
@@ -292,6 +292,8 @@ const props = defineProps({
 });
 
 const programTypes = ['AICS', 'AICS-Uplift', 'AKAP'];
+const assistanceTypes = ['Cash Assistance', 'Cash Relief Assistance', 'Food Assistance', 'Educational Assistance'];
+const legacyAssistanceType = ref('');
 const disasterNames = [
     'Earthquake',
     'Flood',
@@ -541,12 +543,36 @@ const isLoading = ref(true);
 const searchQuery = useDebounced(search, 150);
 const saveError = ref('');
 const isSaving = ref(false);
+const beneficiaryError = computed(() => {
+    const count = targetDraft.value.targetBeneficiary;
+    return count !== '' && (!Number.isSafeInteger(count) || count < 0)
+        ? 'Enter a non-negative whole number.'
+        : '';
+});
+const dateError = computed(() => {
+    const { dateStart, dateEnd } = targetDraft.value;
+    return dateStart && dateEnd && dateEnd < dateStart ? 'End Date must be on or after Start Date.' : '';
+});
+const isFormValid = computed(() => {
+    const draft = targetDraft.value;
+    const hasSite = isDrmd.value ? draft.payoutSite?.trim() : (
+        !provincesLoading.value && !citiesLoading.value && !barangaysLoading.value
+        && codeFor(provinces.value, draft.province)
+        && codeFor(cities.value, draft.city)
+        && codeFor(barangays.value, draft.barangay)
+    );
+    return Boolean(
+        hasSite && draft.dateStart && draft.dateEnd && !dateError.value
+        && draft.targetBeneficiary !== '' && !beneficiaryError.value
+        && (isDrmd.value || (programTypes.includes(draft.programType) && draft.assistanceType))
+    );
+});
 
 let unsubscribeTargets = () => {};
 
 function createEmptyTarget() {
     const target = {
-        targetBeneficiary: 0,
+        targetBeneficiary: '',
         targetDisbursement: 0,
         dateStart: '',
         dateEnd: '',
@@ -557,7 +583,7 @@ function createEmptyTarget() {
         target.payoutSite = '';
     } else {
         target.programType = programTypes[0];
-        target.assistanceType = 'Cash Assistance';
+        target.assistanceType = '';
         target.province = '';
         target.city = '';
         target.barangay = '';
@@ -607,6 +633,8 @@ const clearFilters = () => {
 };
 
 const openAddTarget = () => {
+    legacyAssistanceType.value = '';
+    saveError.value = '';
     editingTargetId.value = null;
     targetDraft.value = createEmptyTarget();
     payoutOpen.value = false;
@@ -619,6 +647,8 @@ const openAddTarget = () => {
 };
 
 const openEditTarget = (target) => {
+    legacyAssistanceType.value = assistanceTypes.includes(target.assistanceType) ? '' : target.assistanceType || '';
+    saveError.value = '';
     editingTargetId.value = target.id;
     targetDraft.value = { ...target };
     payoutOpen.value = false;
@@ -652,6 +682,7 @@ const saveTarget = () => {
     }
     payoutError.value = '';
     saveError.value = '';
+    if (!isFormValid.value || isSaving.value) return;
     pendingTargetSave.value = {
         isNew: editingTargetId.value === null,
         target: { ...targetDraft.value },
@@ -669,7 +700,7 @@ const showActionNotification = (message) => {
 
 const confirmTargetSave = async () => {
     const pendingSave = pendingTargetSave.value;
-    if (!pendingSave) return;
+    if (!pendingSave || isSaving.value) return;
 
     isSaving.value = true;
     saveError.value = '';

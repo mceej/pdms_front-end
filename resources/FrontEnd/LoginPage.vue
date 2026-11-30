@@ -14,6 +14,11 @@
                     <p>Please login to your account to continue</p>
                 </div>
 
+                <p v-if="sessionNotice" class="session-notice" role="alert">
+                    <i class="pi pi-info-circle" aria-hidden="true"></i>
+                    <span>{{ sessionNotice }}</span>
+                </p>
+
                 <LoginForm @authenticated="(user) => emit('authenticated', user)" />
             </div>
 
@@ -27,6 +32,13 @@
 
 <script setup>
 import LoginForm from './components/LoginForm.vue';
+
+defineProps({
+    sessionNotice: {
+        type: String,
+        default: '',
+    },
+});
 
 const emit = defineEmits(['authenticated']);
 </script>
@@ -96,6 +108,22 @@ const emit = defineEmits(['authenticated']);
     margin: 0;
     color: #6b7280;
     font-size: 14px;
+}
+
+.session-notice {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    width: min(100%, 440px);
+    box-sizing: border-box;
+    margin: 0 auto 20px;
+    padding: 12px 14px;
+    border: 1px solid #c7d2fe;
+    border-radius: 6px;
+    background: #eef2ff;
+    color: #3730a3;
+    font-size: 14px;
+    line-height: 1.5;
 }
 
 .right-panel {

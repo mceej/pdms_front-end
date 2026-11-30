@@ -1,12 +1,15 @@
 // Signing in and out, and working out which page the signed-in person gets.
 import {
+    browserSessionPersistence,
     onAuthStateChanged,
+    setPersistence,
     signInWithEmailAndPassword,
     signOut,
 } from 'firebase/auth';
 import { get, ref as databaseRef } from 'firebase/database';
 import { auth, database, isFirebaseConfigured } from '../firebase/app.js';
 import { forgetGeographies } from '../data/geographies.js';
+import { startBrowserSession, stopBrowserSession } from './browserSession.js';
 
 const SIGN_IN_ERRORS = {
     'auth/invalid-email': 'Enter a valid email address.',
@@ -83,6 +86,7 @@ export const signIn = async (email, password) => {
     let credential;
 
     try {
+        await setPersistence(auth, browserSessionPersistence);
         credential = await signInWithEmailAndPassword(auth, email, password);
     } catch (error) {
         return { error: SIGN_IN_ERRORS[error.code] || 'Unable to sign in. Try again.' };
@@ -103,6 +107,7 @@ export const signIn = async (email, password) => {
 export const signOutUser = async () => {
     // Nothing one person loaded should still be in memory for the next.
     forgetGeographies();
+    stopBrowserSession();
 
     if (! isFirebaseConfigured) {
         return;
@@ -119,7 +124,7 @@ export const signOutUser = async () => {
  * Call back with the signed-in person, or null, whenever that changes.
  * Runs once on start-up, which is what keeps someone signed in across a refresh.
  */
-export const watchSession = (onChange) => {
+export const watchSession = (onChange, onSessionEnded) => {
     if (! isFirebaseConfigured) {
         onChange(null);
 
@@ -128,6 +133,7 @@ export const watchSession = (onChange) => {
 
     return onAuthStateChanged(auth, async (user) => {
         if (user === null) {
+            stopBrowserSession();
             onChange(null);
 
             return;
@@ -142,6 +148,7 @@ export const watchSession = (onChange) => {
             return;
         }
 
+        startBrowserSession(user, onSessionEnded);
         onChange(described.user);
     });
 };

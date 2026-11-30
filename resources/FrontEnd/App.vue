@@ -1,6 +1,10 @@
 <template>
     <template v-if="!isCheckingSession">
-        <LoginPage v-if="!currentUser" @authenticated="handleAuthentication" />
+        <LoginPage
+            v-if="!currentUser"
+            :session-notice="sessionNotice"
+            @authenticated="handleAuthentication"
+        />
         <component :is="activeRolePage" v-else @logout="handleLogout" />
     </template>
 </template>
@@ -16,6 +20,7 @@ import { signOutUser, watchSession } from './auth/session.js';
 
 const currentUser = ref(null);
 const isCheckingSession = ref(true);
+const sessionNotice = ref('');
 const rolePages = {
     admin: AdminPage,
     mancom: MancomPage,
@@ -28,17 +33,30 @@ let unwatchSession = () => {};
 
 onMounted(() => {
     // Runs once on start-up, which is what keeps someone signed in across a refresh.
-    unwatchSession = watchSession((user) => {
-        currentUser.value = user;
-        isCheckingSession.value = false;
-    });
+    unwatchSession = watchSession(
+        (user) => {
+            currentUser.value = user;
+            isCheckingSession.value = false;
+        },
+        handleSessionEnded,
+    );
 });
 
 onUnmounted(() => unwatchSession());
 
 const handleAuthentication = (user) => {
+    sessionNotice.value = '';
     currentUser.value = user;
 };
+
+async function handleSessionEnded(reason) {
+    sessionNotice.value = reason === 'expired'
+        ? 'Your session has expired. Please log in again.'
+        : 'Your account has been logged in from another device. Your session has been terminated.';
+
+    await signOutUser();
+    currentUser.value = null;
+}
 
 const handleLogout = async () => {
     await signOutUser();

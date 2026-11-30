@@ -54,33 +54,31 @@
             <table :class="['target-table', { 'drmd-table': isDrmd }]">
                 <thead>
                     <tr>
-                        <th>Payout Type</th>
-                        <th v-if="isDrmd">Disaster Type</th>
+                        <th v-if="isDrmd">Program Type</th>
+                        <th v-if="isDrmd">Type of Assistance</th>
                         <template v-else>
                             <th>Program Type</th>
                             <th>Type of Assistance</th>
                         </template>
                         <th>Target Beneficiary</th>
-                        <th>Target Disbursement</th>
                         <th>Payout Site</th>
-                        <th>Date Start</th>
-                        <th>Date End</th>
+                        <th>Start Date</th>
+                        <th>End Date</th>
                         <th class="action-col">Action</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr v-if="isLoading" class="table-note">
-                        <td :colspan="isDrmd ? 8 : 9">Loading targets…</td>
+                        <td :colspan="isDrmd ? 7 : 8">Loading targets…</td>
                     </tr>
                     <tr v-for="target in visibleTargets" :key="target.id">
-                        <td>{{ target.payoutType }}</td>
-                        <td v-if="isDrmd">{{ target.disasterName }}</td>
+                        <td v-if="isDrmd">{{ target.programType || 'ECT' }}</td>
+                        <td v-if="isDrmd">{{ target.assistanceType || 'Cash Relief Assistance' }}</td>
                         <template v-else>
                             <td>{{ target.programType }}</td>
                             <td>{{ target.assistanceType }}</td>
                         </template>
                         <td>{{ formatAmount(target.targetBeneficiary) }}</td>
-                        <td>{{ formatAmount(target.targetDisbursement) }}</td>
                         <td class="payout-cell">
                             <button
                                 type="button"
@@ -106,7 +104,7 @@
                             <button
                                 type="button"
                                 class="edit-target-button"
-                                :aria-label="`Edit target ${isDrmd ? target.disasterName : target.programType}`"
+                                :aria-label="`Edit target ${target.programType || 'ECT'}`"
                                 title="Edit target"
                                 @click="openEditTarget(target)"
                             >
@@ -115,7 +113,7 @@
                         </td>
                     </tr>
                     <tr v-if="!isLoading && visibleTargets.length === 0">
-                        <td class="empty-targets" :colspan="isDrmd ? 8 : 9">No targets found.</td>
+                        <td class="empty-targets" :colspan="isDrmd ? 7 : 8">No targets found.</td>
                     </tr>
                 </tbody>
             </table>
@@ -141,12 +139,9 @@
         <div v-if="showTargetDialog" class="dialog-backdrop" @click.self="closeTargetDialog">
             <form class="target-dialog" @submit.prevent="saveTarget">
                 <h2>{{ editingTargetId === null ? 'Add New Target' : 'Edit Target' }}</h2>
-                <label>
-                    Payout Type
-                    <select v-model="targetDraft.payoutType" class="payout-type-select">
-                        <option>CCAM</option>
-                        <option>Cash Assistance</option>
-                    </select>
+                <label v-if="isDrmd">
+                    Program Type
+                    <input v-model="targetDraft.programType" class="readonly-input" readonly />
                 </label>
                 <label v-if="!isDrmd">
                     Program Type
@@ -154,7 +149,7 @@
                         <option v-for="program in programTypes" :key="program">{{ program }}</option>
                     </select>
                 </label>
-                <div v-else class="dropdown-field">
+                <div v-else-if="!isDrmd" class="dropdown-field">
                     <span class="dropdown-field-label">Disaster Type</span>
                     <div :class="['ss-control', { 'ss-open': openField === disasterField.key }]">
                         <input
@@ -192,17 +187,21 @@
                     </ul>
                     <p v-if="disasterError" class="field-error" role="alert">{{ disasterError }}</p>
                 </div>
+                <label v-if="isDrmd">
+                    Type of Assistance
+                    <select v-model="targetDraft.assistanceType" class="assistance-type-select" required>
+                        <option value="" disabled>Select type of assistance</option>
+                        <option v-for="option in assistanceTypes" :key="option" :value="option">{{ option }}</option>
+                    </select>
+                </label>
                 <label v-if="!isDrmd">
                     Type of Assistance
                     <input v-model="targetDraft.assistanceType" required />
                 </label>
                 <label>
                     Target Beneficiary
-                    <input v-model.number="targetDraft.targetBeneficiary" type="number" min="0" required />
-                </label>
-                <label>
-                    Target Disbursement
-                    <input v-model.number="targetDraft.targetDisbursement" type="number" min="0" required />
+                    <input v-model="targetDraft.targetBeneficiary" type="number" min="0" step="1" required />
+                    <span v-if="beneficiaryError" class="field-error" role="alert">{{ beneficiaryError }}</span>
                 </label>
 
                 <div class="dropdown-field">
@@ -271,12 +270,13 @@
                 </label>
                 <label>
                     Date End
-                    <input v-model="targetDraft.dateEnd" type="date" required />
+                    <input v-model="targetDraft.dateEnd" type="date" :min="targetDraft.dateStart" required />
+                    <span v-if="dateError" class="field-error" role="alert">{{ dateError }}</span>
                 </label>
                 <p v-if="saveError" class="save-error">{{ saveError }}</p>
                 <div class="dialog-actions">
                     <button type="button" class="cancel-button" @click="closeTargetDialog">Cancel</button>
-                    <button type="submit" class="save-target-button" :disabled="isSaving">
+                    <button type="submit" class="save-target-button" :disabled="isSaving || !isFormComplete">
                         {{ editingTargetId === null ? 'Add Target' : 'Save Changes' }}
                     </button>
                 </div>
@@ -326,6 +326,7 @@ const props = defineProps({
 });
 
 const programTypes = ['AICS', 'AICS-Uplift', 'AKAP', 'ECT'];
+const assistanceTypes = ['Food Assistance', 'Cash Relief Assistance', 'Educational Assistance'];
 const disasterNames = [
     'Earthquake',
     'Flood',
@@ -339,8 +340,8 @@ const disasterNames = [
     'Tropical Storm',
 ];
 const isDrmd = computed(() => props.variant === 'drmd');
-const filterLabel = computed(() => (isDrmd.value ? 'Disaster Type' : 'Program Type'));
-const filterOptions = computed(() => (isDrmd.value ? disasterNames : programTypes));
+const filterLabel = computed(() => (isDrmd.value ? 'Type of Assistance' : 'Program Type'));
+const filterOptions = computed(() => (isDrmd.value ? assistanceTypes : programTypes));
 const search = ref('');
 const page = ref(1);
 const pageSize = 10;
@@ -358,6 +359,8 @@ const targetDraft = ref(createEmptyTarget());
 const payoutOpen = ref(false);
 const payoutError = ref('');
 const disasterError = ref('');
+const beneficiaryError = ref('');
+const dateError = ref('');
 const expandedPayoutId = ref(null);
 const targets = ref([]);
 const isLoading = ref(true);
@@ -370,7 +373,7 @@ let unsubscribeTargets = () => {};
 function createEmptyTarget() {
     const target = {
         payoutType: isDrmd.value ? 'ECT' : 'AICS',
-        targetBeneficiary: 0,
+        targetBeneficiary: '',
         targetDisbursement: 0,
         province: '',
         city: '',
@@ -380,7 +383,8 @@ function createEmptyTarget() {
     };
 
     if (isDrmd.value) {
-        target.disasterName = '';
+        target.programType = 'ECT';
+        target.assistanceType = '';
     } else {
         target.programType = programTypes[0];
         target.assistanceType = 'Cash Assistance';
@@ -395,6 +399,26 @@ const draftPayoutSummary = computed(() =>
         .filter(Boolean)
         .join(' › '),
 );
+
+const isWholeBeneficiaryTarget = computed(() => {
+    const value = Number(targetDraft.value.targetBeneficiary);
+    return targetDraft.value.targetBeneficiary !== '' && Number.isInteger(value) && value >= 0;
+});
+
+const isFormComplete = computed(() => {
+    const draft = targetDraft.value;
+    return Boolean(
+        draft.programType
+        && draft.assistanceType
+        && isWholeBeneficiaryTarget.value
+        && draft.province
+        && draft.city
+        && draft.barangay
+        && draft.dateStart
+        && draft.dateEnd
+        && draft.dateEnd >= draft.dateStart
+    );
+});
 
 const togglePayoutDetails = (id) => {
     expandedPayoutId.value = expandedPayoutId.value === id ? null : id;
@@ -619,11 +643,32 @@ const closeFieldOnOutsidePointer = (event) => {
 
 watch([payoutOpen, showTargetDialog], closeFieldList);
 
+watch(() => targetDraft.value.targetBeneficiary, (value) => {
+    if (value === '') {
+        beneficiaryError.value = '';
+        return;
+    }
+
+    const number = Number(value);
+    beneficiaryError.value = Number.isInteger(number) && number >= 0
+        ? ''
+        : 'Enter a whole number of zero or more.';
+});
+
+watch(
+    [() => targetDraft.value.dateStart, () => targetDraft.value.dateEnd],
+    ([startDate, endDate]) => {
+        dateError.value = startDate && endDate && endDate < startDate
+            ? 'End Date must be the same as or later than Start Date.'
+            : '';
+    },
+);
+
 const filteredTargets = computed(() => {
     const query = search.value.trim().toLowerCase();
     return targets.value.filter((target) => {
         const matchesSearch = !query || Object.values(target).join(' ').toLowerCase().includes(query);
-        const selectedField = isDrmd.value ? target.disasterName : target.programType;
+        const selectedField = isDrmd.value ? target.assistanceType : target.programType;
         const matchesSelection =
             selectedPrograms.value.length === 0 || selectedPrograms.value.includes(selectedField);
         return matchesSearch && matchesSelection;
@@ -665,6 +710,8 @@ const openAddTarget = () => {
     payoutOpen.value = false;
     payoutError.value = '';
     disasterError.value = '';
+    beneficiaryError.value = '';
+    dateError.value = '';
     payoutLoadError.value = '';
     cities.value = [];
     barangays.value = [];
@@ -675,6 +722,10 @@ const openAddTarget = () => {
 const openEditTarget = (target) => {
     editingTargetId.value = target.id;
     targetDraft.value = { ...target };
+    if (isDrmd.value) {
+        targetDraft.value.programType = 'ECT';
+        targetDraft.value.assistanceType ||= 'Cash Relief Assistance';
+    }
     payoutOpen.value = false;
     payoutError.value = '';
     disasterError.value = '';
@@ -687,20 +738,31 @@ const closeTargetDialog = () => {
 };
 
 const saveTarget = () => {
-    if (!isDrmd.value) {
-        const { province, city, barangay } = targetDraft.value;
-        if (![province, city, barangay].every((part) => (part || '').trim())) {
-            payoutError.value = 'Fill in Province, City/ Municipality and Barangay.';
-            payoutOpen.value = true;
-            return;
-        }
+    beneficiaryError.value = '';
+    dateError.value = '';
+
+    if (!isWholeBeneficiaryTarget.value) {
+        beneficiaryError.value = 'Enter a whole number of zero or more.';
+        return;
     }
-    if (!isDrmd.value && (
+
+    if (targetDraft.value.dateEnd < targetDraft.value.dateStart) {
+        dateError.value = 'End Date must be the same as or later than Start Date.';
+        return;
+    }
+
+    const { province, city, barangay } = targetDraft.value;
+    if (![province, city, barangay].every((part) => (part || '').trim())) {
+        payoutError.value = 'Fill in Province, City/ Municipality and Barangay.';
+        payoutOpen.value = true;
+        return;
+    }
+    if (
         provincesLoading.value || citiesLoading.value || barangaysLoading.value
         || !codeFor(provinces.value, targetDraft.value.province)
         || !codeFor(cities.value, targetDraft.value.city)
         || !codeFor(barangays.value, targetDraft.value.barangay)
-    )) {
+    ) {
         payoutError.value = 'Select a Region XI province and its city/municipality and barangay from the lists.';
         payoutOpen.value = true;
         return;
@@ -709,7 +771,11 @@ const saveTarget = () => {
     saveError.value = '';
     pendingTargetSave.value = {
         isNew: editingTargetId.value === null,
-        target: { ...targetDraft.value },
+        target: {
+            ...targetDraft.value,
+            targetBeneficiary: Number(targetDraft.value.targetBeneficiary),
+            targetDisbursement: Number(targetDraft.value.targetDisbursement) || 0,
+        },
         targetId: editingTargetId.value,
     };
 };
@@ -767,6 +833,10 @@ onMounted(() => {
     unsubscribeTargets = subscribeTargets(isDrmd.value ? 'DRMD' : 'CIS', (list) => {
         targets.value = list.map((target) => ({
             ...target,
+            ...(isDrmd.value && {
+                programType: target.programType || 'ECT',
+                assistanceType: target.assistanceType || 'Cash Relief Assistance',
+            }),
             searchText: searchableText(
                 target.payoutType,
                 target.programType,
@@ -1213,7 +1283,19 @@ watch(search, () => { page.value = 1; });
     opacity: 1;
 }
 
-.target-dialog .program-type-select {
+.target-dialog .readonly-input {
+    background: #edf1f6;
+    color: #39465a;
+    cursor: not-allowed;
+}
+
+.save-target-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+.target-dialog .program-type-select,
+.target-dialog .assistance-type-select {
     padding-right: 38px;
     appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23516074' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E");
