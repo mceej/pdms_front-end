@@ -50,33 +50,11 @@
             role="region"
             aria-label="Target management table"
             tabindex="0"
-            :style="{ '--visible-row-height': `${visibleTargets.length ? visibleTargets.length * 76 : 100}px` }"
         >
             <table :class="['target-table', { 'drmd-table': isDrmd }]">
-                <colgroup v-if="isDrmd">
-                    <col class="payout-type-column" />
-                    <col class="type-column" />
-                    <col class="beneficiary-column" />
-                    <col class="disbursement-column" />
-                    <col class="payout-column" />
-                    <col class="date-column" />
-                    <col class="date-column" />
-                    <col class="action-column" />
-                </colgroup>
-                <colgroup v-else>
-                    <col class="payout-type-column" />
-                    <col class="program-column" />
-                    <col class="assistance-column" />
-                    <col class="beneficiary-column" />
-                    <col class="disbursement-column" />
-                    <col class="payout-column" />
-                    <col class="date-column" />
-                    <col class="date-column" />
-                    <col class="action-column" />
-                </colgroup>
                 <thead>
                     <tr>
-                        <th>Payout Type</th>
+                        <th v-if="isDrmd">Payout Type</th>
                         <th v-if="isDrmd">Disaster Name</th>
                         <template v-else>
                             <th>Program Type</th>
@@ -92,10 +70,10 @@
                 </thead>
                 <tbody>
                     <tr v-if="isLoading" class="table-note">
-                        <td :colspan="isDrmd ? 8 : 9">Loading targets…</td>
+                        <td :colspan="8">Loading targets…</td>
                     </tr>
                     <tr v-for="target in visibleTargets" :key="target.id">
-                        <td>{{ target.payoutType }}</td>
+                        <td v-if="isDrmd">{{ target.payoutType }}</td>
                         <td v-if="isDrmd">{{ target.disasterName }}</td>
                         <template v-else>
                             <td>{{ target.programType }}</td>
@@ -137,8 +115,8 @@
                             </button>
                         </td>
                     </tr>
-                    <tr v-if="visibleTargets.length === 0">
-                        <td class="empty-targets" :colspan="isDrmd ? 8 : 9">No targets found.</td>
+                    <tr v-if="!isLoading && visibleTargets.length === 0">
+                        <td class="empty-targets" :colspan="8">No targets found.</td>
                     </tr>
                 </tbody>
             </table>
@@ -303,6 +281,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import AppFooter from '../../components/AppFooter.vue';
+import { loadPsgcProvinces, loadPsgcMunicipalities, loadPsgcBarangays } from '../../data/psgcLocations.js';
 import { recordActivity } from '../../data/auditLog.js';
 import { saveTarget as persistTarget, subscribeTargets } from '../../data/targets.js';
 import { searchableText, useDebounced } from '../../support/useDebounced.js';
@@ -355,9 +334,6 @@ const togglePayoutDetails = (id) => {
     expandedPayoutId.value = expandedPayoutId.value === id ? null : id;
 };
 
-const PSGC_BASE = 'https://psgc.gitlab.io/api';
-const NCR_CODE = '130000000';
-const NCR_NAME = 'Metro Manila (NCR)';
 const provinces = ref([]);
 const cities = ref([]);
 const barangays = ref([]);
@@ -374,21 +350,12 @@ const provinceNames = computed(() => provinces.value.map((item) => item.name));
 const cityNames = computed(() => cities.value.map((item) => item.name));
 const barangayNames = computed(() => barangays.value.map((item) => item.name));
 const codeFor = (list, name) => list.find((item) => item.name === name)?.code;
-const byName = (a, b) => a.name.localeCompare(b.name);
-
-const fetchPsgc = async (path) => {
-    const response = await fetch(`${PSGC_BASE}${path}`);
-    if (!response.ok) throw new Error(`PSGC request failed (${response.status})`);
-    const data = await response.json();
-    return data.map(({ code, name }) => ({ code, name })).sort(byName);
-};
-
 const loadProvinces = () => {
     if (!provincesPromise) {
         provincesLoading.value = true;
-        provincesPromise = fetchPsgc('/provinces/')
+        provincesPromise = loadPsgcProvinces()
             .then((list) => {
-                provinces.value = [...list, { code: NCR_CODE, name: NCR_NAME }].sort(byName);
+                provinces.value = list;
             })
             .catch(() => {
                 provincesPromise = null;
@@ -404,16 +371,13 @@ const loadProvinces = () => {
 const loadCities = async (provinceName) => {
     const requestId = ++cityRequestId;
     cities.value = [];
+    citiesLoading.value = false;
     const code = codeFor(provinces.value, provinceName);
     if (!code) return;
 
-    const path =
-        code === NCR_CODE
-            ? `/regions/${code}/cities-municipalities/`
-            : `/provinces/${code}/cities-municipalities/`;
     citiesLoading.value = true;
     try {
-        const list = await fetchPsgc(path);
+        const list = await loadPsgcMunicipalities(code);
         if (requestId === cityRequestId) cities.value = list;
     } catch {
         if (requestId === cityRequestId) payoutLoadError.value = loadErrorMessage;
@@ -425,12 +389,13 @@ const loadCities = async (provinceName) => {
 const loadBarangays = async (cityName) => {
     const requestId = ++barangayRequestId;
     barangays.value = [];
+    barangaysLoading.value = false;
     const code = codeFor(cities.value, cityName);
     if (!code) return;
 
     barangaysLoading.value = true;
     try {
-        const list = await fetchPsgc(`/cities-municipalities/${code}/barangays/`);
+        const list = await loadPsgcBarangays(code);
         if (requestId === barangayRequestId) barangays.value = list;
     } catch {
         if (requestId === barangayRequestId) payoutLoadError.value = loadErrorMessage;
@@ -457,6 +422,7 @@ const onProvinceSelect = (name) => {
     payoutError.value = '';
     barangayRequestId++;
     barangays.value = [];
+    barangaysLoading.value = false;
     loadCities(name);
 };
 
@@ -492,7 +458,7 @@ const payoutFields = computed(() => [
         placeholder: 'Search city or municipality',
         options: cityNames.value,
         loading: citiesLoading.value,
-        disabled: !targetDraft.value.province,
+        disabled: citiesLoading.value || !codeFor(provinces.value, targetDraft.value.province),
         select: onCitySelect,
     },
     {
@@ -501,7 +467,7 @@ const payoutFields = computed(() => [
         placeholder: 'Search barangay',
         options: barangayNames.value,
         loading: barangaysLoading.value,
-        disabled: !targetDraft.value.city,
+        disabled: barangaysLoading.value || !codeFor(cities.value, targetDraft.value.city),
         select: onBarangaySelect,
     },
 ]);
@@ -673,6 +639,16 @@ const saveTarget = () => {
             payoutOpen.value = true;
             return;
         }
+    }
+    if (!isDrmd.value && (
+        provincesLoading.value || citiesLoading.value || barangaysLoading.value
+        || !codeFor(provinces.value, targetDraft.value.province)
+        || !codeFor(cities.value, targetDraft.value.city)
+        || !codeFor(barangays.value, targetDraft.value.barangay)
+    )) {
+        payoutError.value = 'Select a Region XI province and its city/municipality and barangay from the lists.';
+        payoutOpen.value = true;
+        return;
     }
     payoutError.value = '';
     saveError.value = '';
@@ -960,46 +936,16 @@ watch(search, () => { page.value = 1; });
     margin: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    scrollbar-gutter: stable;
     border: 1px solid #dce3ed;
-    background-color: #fff;
-    background-image:
-        linear-gradient(to bottom, #f8faff 0 44px, #e4e8ef 44px 45px, transparent 45px),
-        repeating-linear-gradient(to bottom, #e4e8ef 0 1px, transparent 1px 76px);
-    background-position: left top, left 45px;
-    background-size: 100% 45px, 100% var(--visible-row-height);
-    background-repeat: no-repeat;
-    scrollbar-color: #9aa6b2 transparent;
-    scrollbar-width: thin;
-}
-
-.target-table-scroll::-webkit-scrollbar {
-    width: 12px;
-}
-
-.target-table-scroll::-webkit-scrollbar-track,
-.target-table-scroll::-webkit-scrollbar-button {
-    background: transparent;
-}
-
-.target-table-scroll::-webkit-scrollbar-button {
-    display: none;
-}
-
-.target-table-scroll::-webkit-scrollbar-thumb {
-    border: 3px solid transparent;
-    border-radius: 8px;
-    background-color: #9aa6b2;
-    background-clip: content-box;
+    background: #fff;
 }
 
 .target-table {
     width: 100%;
     min-width: 0;
-    table-layout: fixed;
+    table-layout: auto;
     border-collapse: collapse;
     border-spacing: 0;
-    background: #fff;
     color: #111827;
     font-size: 14px;
     font-weight: 500;
@@ -1007,33 +953,11 @@ watch(search, () => { page.value = 1; });
     white-space: normal;
 }
 
-.target-table.drmd-table .payout-type-column { width: 11%; }
-.target-table.drmd-table .type-column { width: 14%; }
-.target-table.drmd-table .beneficiary-column { width: 15%; }
-.target-table.drmd-table .disbursement-column { width: 16%; }
-.target-table.drmd-table .payout-column { width: 17%; }
-.target-table.drmd-table .date-column { width: 10.5%; }
-.target-table.drmd-table .action-column { width: 6%; }
-
-.target-table:not(.drmd-table) .payout-type-column { width: 9%; }
-.target-table:not(.drmd-table) .program-column { width: 10%; }
-.target-table:not(.drmd-table) .assistance-column { width: 12%; }
-.target-table:not(.drmd-table) .beneficiary-column { width: 14%; }
-.target-table:not(.drmd-table) .disbursement-column { width: 15%; }
-.target-table:not(.drmd-table) .payout-column { width: 16%; }
-.target-table:not(.drmd-table) .date-column { width: 9%; }
-.target-table:not(.drmd-table) .action-column { width: 6%; }
-
 .target-table td {
     height: 76px;
     padding: 0 14px;
     border-top: 1px solid #e4e8ef;
-    font-weight: 500;
-    line-height: 1.25;
     overflow-wrap: anywhere;
-    text-align: left;
-    text-transform: uppercase;
-    vertical-align: middle;
 }
 
 .target-table th {
@@ -1050,8 +974,7 @@ watch(search, () => { page.value = 1; });
 }
 
 .target-table .action-col {
-    padding-right: 8px;
-    padding-left: 8px;
+    width: auto;
     text-align: center;
     background: #fff;
 }
@@ -1069,10 +992,9 @@ watch(search, () => { page.value = 1; });
 }
 
 .edit-target-button {
-    display: grid;
+    display: center;
     width: 28px;
     height: 28px;
-    margin: 0 auto;
     place-items: center;
     border: 0;
     border-radius: 4px;
@@ -1093,9 +1015,11 @@ watch(search, () => { page.value = 1; });
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 4px 0;
-    border: 0;
-    background: transparent;
+    padding: 8px 10px;
+    border: 1px solid #e0e5f4;
+    border-radius: 8px;
+    background: #f8faff;
+    white-space: nowrap;
     color: #302b9c;
     cursor: pointer;
     font: inherit;
@@ -1118,7 +1042,7 @@ watch(search, () => { page.value = 1; });
 
 .payout-details li {
     display: grid;
-    grid-template-columns: 120px 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
 }
 

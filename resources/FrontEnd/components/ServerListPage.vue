@@ -8,57 +8,80 @@
       <span>as of {{ currentTime }}</span>
     </div>
 
-    <form class="served-list-form" @submit.prevent="emit('upload-served-list')">
-      <label v-if="isEctImport" class="served-field served-disaster-field">
-        <span>Disaster Name</span>
-        <AutoComplete
-          :model-value="servedListForm.disasterName"
-          :suggestions="filteredDisasterNameOptions"
-          dropdown
-          placeholder="Select disaster name"
-          @complete="searchDisasterNames"
-          @update:model-value="setDisasterName"
-          @blur="addDisasterName"
-        />
-      </label>
+    <form class="served-list-form" :aria-busy="isUploading" @submit.prevent="emit('upload-served-list')">
+      <fieldset :disabled="isUploading" class="import-fields">
+        <label v-if="isEctImport" class="served-field served-disaster-field">
+          <span>Disaster Name</span>
+          <AutoComplete
+            :model-value="servedListForm.disasterName"
+            :disabled="isUploading"
+            :suggestions="filteredDisasterNameOptions"
+            dropdown
+            placeholder="Select disaster name"
+            @complete="searchDisasterNames"
+            @update:model-value="setDisasterName"
+            @blur="addDisasterName"
+          />
+        </label>
 
-      <label v-if="! isEctImport" class="served-field">
-        <span>Type of Program</span>
-        <Select
-          v-model="servedListForm.programType"
-          :options="programTypeOptions"
-          option-label="label"
-          option-value="value"
-          placeholder="AICS"
-        />
-      </label>
+        <label class="served-field">
+          <span>Program Type</span>
+          <Select
+            v-model="servedListForm.programType"
+            :disabled="isUploading"
+            :options="isEctImport ? [{ label: 'ECT', value: 'ECT' }] : programTypeOptions"
+            option-label="label"
+            option-value="value"
+            placeholder="Select program type"
+          />
+        </label>
 
-      <ServedListLocations :form="servedListForm" />
+        <ServedListLocations :form="servedListForm" :disabled="isUploading" />
 
-      <label class="served-field">
-        <span>Upload File</span>
-        <span class="file-dropzone">
-          <i class="pi pi-upload"></i>
-          <span>{{ servedListForm.file?.name || 'Choose a CSV file' }}</span>
-          <small>CSV files up to 10 MB</small>
-          <input accept=".csv,text/csv" type="file" @change="emit('select-served-list-file', $event)" />
-        </span>
-      </label>
+        <div class="served-field">
+          <span>Upload File</span>
+          <span class="file-dropzone" @dragover.prevent @drop.prevent="onDrop">
+            <i class="pi pi-upload"></i>
+            <span>{{ servedListForm.file?.name || 'Choose a CSV file' }}</span>
+            <small v-if="servedListForm.file">{{ formatFileSize(servedListForm.file.size) }}</small>
+            <small>Choose or drag a CSV file here (up to 10 MB)</small>
+            <input ref="fileInput" :disabled="isUploading" accept=".csv,text/csv" type="file" aria-label="Choose a CSV file" @change="onFileChange" />
+            <Button
+              v-if="servedListForm.file"
+              type="button"
+              icon="pi pi-times"
+              class="remove-file"
+              aria-label="Remove selected file"
+              title="Remove selected file"
+              :disabled="isUploading"
+              rounded
+              text
+              @click.stop="removeFile"
+            />
+          </span>
+        </div>
 
-      <p v-if="servedListMessage" :class="['served-list-message', { error: servedListError }]">{{ servedListMessage }}</p>
+        <p v-if="servedListMessage" role="status" aria-live="polite" :class="['served-list-message', { error: servedListError }]">{{ servedListMessage }}</p>
 
-      <div class="served-list-actions">
-        <Button
-          type="submit"
-          :label="isUploading ? 'Uploading...' : 'Upload'"
-          :disabled="isUploading || !servedListForm.file || (isEctImport && !servedListForm.disasterName)"
-        />
-      </div>
+        <a v-if="errorReport" :href="reportUrl" download="served-list-errors.txt">Download error report</a>
+
+        <div class="served-list-actions">
+          <Button
+            type="submit"
+            :label="isUploading ? 'Uploading...' : 'Upload'"
+            :disabled="!canUpload"
+          />
+        </div>
+      </fieldset>
     </form>
 
     <div class="table-panel served-list-table-panel">
       <div class="table-header served-list-table-header">
         <span>Imported Served Lists</span>
+        <label class="history-scope">
+          <input v-model="onlyMyImports" type="checkbox" />
+          Only my imports
+        </label>
         <div class="served-list-date-filter">
           <span>{{ appliedServedListDateLabel }}</span>
           <div class="date-range-inputs">
@@ -87,7 +110,8 @@
         </div>
       </div>
 
-      <DataTable :value="servedListRows" class="dashboard-table served-list-table">
+      <p v-if="historyError" class="history-error" role="alert">{{ historyError }}</p>
+      <DataTable :value="visibleServedLists" paginator :rows="10" :rows-per-page-options="[10, 25, 50]" class="dashboard-table served-list-table">
         <Column field="file_name" header="File Name" style="width: 34%" />
         <Column field="imported_at" header="Date Imported" style="width: 23%" />
         <Column field="imported_by" header="Imported By" style="width: 25%" />
@@ -95,7 +119,8 @@
         <Column header="Action" style="width: 10%">
           <template #body="{ data }">
             <button
-              v-if="data.id"
+              v-if="data.id && data.is_own_import"
+              :disabled="isUploading"
               type="button"
               class="delete-import"
               :title="`Delete ${data.file_name} and its ${data.rows_imported} records`"
@@ -107,7 +132,7 @@
           </template>
         </Column>
         <template #empty>
-          <div class="served-list-empty">No served lists have been imported yet.</div>
+          <div class="served-list-empty">{{ historyError ? 'Import history is currently unavailable.' : onlyMyImports ? 'No imports by your account were found.' : 'No served lists have been imported yet.' }}</div>
         </template>
       </DataTable>
     </div>
@@ -117,7 +142,7 @@
 <script setup>
 import AutoComplete from 'primevue/autocomplete';
 import ServedListLocations from './ServedListLocations.vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const props = defineProps({
   currentTime: { type: String, required: true },
@@ -126,19 +151,52 @@ const props = defineProps({
   isUploading: { type: Boolean, default: false },
   servedListMessage: { type: String, default: '' },
   servedListError: { type: Boolean, default: false },
+  errorReport: { type: String, default: '' },
+  historyError: { type: String, default: '' },
   servedListRows: {
     type: Array,
-    default: () => [
-      { file_name: 'AICS_Davao_City_Served_List_2026-09-28.csv', imported_at: 'Sep 28, 2026, 11:30 AM', imported_by: 'John michael Quisaot' },
-      { file_name: 'ECT_Davao_City_Served_List_2026-09-27.csv', imported_at: 'Sep 27, 2026, 3:45 PM', imported_by: 'Benidict Solo (Star Wars)' },
-      { file_name: 'AICS_Davao_del_Sur_Served_List_2026-09-26.csv', imported_at: 'Sep 26, 2026, 1:10 PM', imported_by: 'Oliver Orano' },
-      { file_name: 'ECT_Davao_del_Norte_Served_List_2026-09-25.csv', imported_at: 'Sep 25, 2026, 10:05 AM', imported_by: 'John Carlo Morre' },
-      { file_name: 'AICS_Davao_Oriental_Served_List_2026-09-24.csv', imported_at: 'Sep 24, 2026, 9:20 AM', imported_by: 'Mikaella Summer Gorgonio' },
-    ],
+    default: () => [],
   },
   servedListDateFrom: { type: String, default: '' },
   servedListDateTo: { type: String, default: '' },
   appliedServedListDateLabel: { type: String, default: 'as of today' },
+});
+
+const onlyMyImports = ref(false);
+const visibleServedLists = computed(() => props.servedListRows.filter(
+  (row) => !onlyMyImports.value || row.is_own_import,
+));
+
+const canUpload = computed(() => {
+  const form = props.servedListForm;
+  return !props.isUploading && Boolean(form.file && form.programType && form.province
+    && form.municipality && form.barangay && (props.payoutType !== 'ECT' || form.disasterName));
+});
+
+const fileInput = ref(null);
+const reportUrl = computed(() => `data:text/plain;charset=utf-8,${encodeURIComponent(props.errorReport)}`);
+const formatFileSize = (size) => size < 1024 * 1024
+  ? `${(size / 1024).toFixed(1)} KB`
+  : `${(size / (1024 * 1024)).toFixed(2)} MB`;
+
+function onFileChange(event) {
+  emit('select-served-list-file', event);
+  event.target.value = '';
+}
+
+function removeFile() {
+  if (props.isUploading) return;
+  props.servedListForm.file = null;
+  if (fileInput.value) fileInput.value.value = '';
+}
+
+function onDrop(event) {
+  if (props.isUploading) return;
+  emit('select-served-list-file', { target: { files: event.dataTransfer.files } });
+}
+
+watch(() => props.servedListForm.file, (file) => {
+  if (!file && fileInput.value) fileInput.value.value = '';
 });
 
 const disasterNameOptions = ref([
@@ -211,6 +269,10 @@ const emit = defineEmits([
 </script>
 
 <style scoped>
+.history-scope { display: inline-flex; align-items: center; gap: 8px; color: #55708f; font-size: 0.8rem; }
+.history-error { margin: 12px 18px; color: #c62828; }
+.import-fields { display: grid; gap: 18px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.import-fields:disabled .file-dropzone { opacity: 0.65; cursor: wait; }
 .server-list-view {
   display: grid;
   gap: 24px;
@@ -309,6 +371,15 @@ const emit = defineEmits([
   inset: 0;
   opacity: 0;
   cursor: pointer;
+}
+
+.file-dropzone .remove-file {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
 }
 
 .served-list-message {

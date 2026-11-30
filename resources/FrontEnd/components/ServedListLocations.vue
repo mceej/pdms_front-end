@@ -3,19 +3,19 @@
     <label>
       <span>Province</span>
       <Select v-model="form.province" :options="provinces" option-label="name" option-value="name"
-        placeholder="Province" filter :loading="provincesLoading" :disabled="provincesLoading" />
+        placeholder="Province" filter :loading="provincesLoading" :disabled="disabled || provincesLoading" />
     </label>
     <label>
       <span>Municipality / City</span>
       <Select v-model="form.municipality" :options="municipalities" option-label="name" option-value="name"
         placeholder="Municipality / City" filter :loading="municipalitiesLoading"
-        :disabled="!form.province || municipalitiesLoading || !municipalities.length" />
+        :disabled="disabled || !form.province || municipalitiesLoading || !municipalities.length" />
     </label>
     <label>
       <span>Barangay</span>
       <Select v-model="form.barangay" :options="barangays" option-label="name" option-value="name"
         placeholder="Barangay" filter :loading="barangaysLoading"
-        :disabled="!form.municipality || barangaysLoading || !barangays.length" />
+        :disabled="disabled || !form.municipality || barangaysLoading || !barangays.length" />
     </label>
     <p v-if="loadError" class="location-error" role="alert">
       {{ loadError }}
@@ -28,7 +28,10 @@
 import { onMounted, ref, watch } from 'vue';
 import { loadPsgcProvinces, loadPsgcMunicipalities, loadPsgcBarangays } from '../data/psgcLocations.js';
 
-const props = defineProps({ form: { type: Object, required: true } });
+const props = defineProps({
+  form: { type: Object, required: true },
+  disabled: { type: Boolean, default: false },
+});
 const provinces = ref([]);
 const municipalities = ref([]);
 const barangays = ref([]);
