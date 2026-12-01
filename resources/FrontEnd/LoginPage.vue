@@ -9,8 +9,8 @@
                     <h1 id="login-heading" class="logo-title">PDMS</h1>
                 </div>
 
-                <div class="welcome-text">
-                    <h1 id="login-heading" class="login-welcome">Welcome</h1>
+                <div v-if="formStage === 'login'" class="welcome-text">
+                    <h2 class="login-welcome">Welcome</h2>
                     <p>Please login to your account to continue</p>
                 </div>
 
@@ -19,7 +19,10 @@
                     <span>{{ sessionNotice }}</span>
                 </p>
 
-                <LoginForm @authenticated="(user) => emit('authenticated', user)" />
+                <LoginForm
+                    @authenticated="(user) => emit('authenticated', user)"
+                    @stage-changed="formStage = $event"
+                />
             </div>
 
             <div class="right-panel" aria-hidden="true">
@@ -31,6 +34,7 @@
 </template>
 
 <script setup>
+import { ref } from 'vue';
 import LoginForm from './components/LoginForm.vue';
 
 defineProps({
@@ -41,6 +45,7 @@ defineProps({
 });
 
 const emit = defineEmits(['authenticated']);
+const formStage = ref('login');
 </script>
 
 <style scoped>

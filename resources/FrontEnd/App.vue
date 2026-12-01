@@ -16,7 +16,7 @@ import LoginPage from './LoginPage.vue';
 import MancomPage from './pages/mancom/MancomPage.vue';
 import RdvCisPage from './pages/rdv-cis/RdvCisPage.vue';
 import RdvDbrmPage from './pages/rdv-dbrm/RdvDbrmPage.vue';
-import { signOutUser, watchSession } from './auth/session.js';
+import { signOutUser, startVerifiedBrowserSession, watchSession } from './auth/session.js';
 
 const currentUser = ref(null);
 const isCheckingSession = ref(true);
@@ -47,6 +47,7 @@ onUnmounted(() => unwatchSession());
 const handleAuthentication = (user) => {
     sessionNotice.value = '';
     currentUser.value = user;
+    startVerifiedBrowserSession(handleSessionEnded);
 };
 
 async function handleSessionEnded(reason) {

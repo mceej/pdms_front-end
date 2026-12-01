@@ -1,5 +1,13 @@
 <template>
-    <form class="login-form" @submit.prevent="login">
+    <OtpVerificationForm
+        v-if="pendingUser"
+        :masked-email="otpDetails.maskedEmail"
+        :expires-in="otpDetails.expiresIn"
+        @cancel="cancelOtp"
+        @verified="completeOtp"
+    />
+
+    <form v-else class="login-form" @submit.prevent="login">
         <div class="form-group">
             <label for="email">Email</label>
             <input
@@ -51,15 +59,18 @@
 
 <script setup>
 import { reactive, ref } from 'vue';
-import { signIn } from '../auth/session.js';
+import { markOtpVerified, signIn, signOutUser } from '../auth/session.js';
+import OtpVerificationForm from './OtpVerificationForm.vue';
 
-const emit = defineEmits(['authenticated']);
+const emit = defineEmits(['authenticated', 'stageChanged']);
 const email = ref('');
 const password = ref('');
 const hasAgreedToPrivacyPolicy = ref(false);
 const errors = reactive({ email: false, password: false, privacyPolicy: false });
 const signInError = ref('');
 const isSigningIn = ref(false);
+const pendingUser = ref(null);
+const otpDetails = reactive({ maskedEmail: '', expiresIn: 300 });
 
 const login = async () => {
     errors.email = !email.value;
@@ -77,6 +88,15 @@ const login = async () => {
 
     isSigningIn.value = false;
 
+    if (result.otpRequired) {
+        pendingUser.value = result.user;
+        otpDetails.maskedEmail = result.maskedEmail;
+        otpDetails.expiresIn = result.expiresIn;
+        password.value = '';
+        emit('stageChanged', 'otp');
+        return;
+    }
+
     if (result.user) {
         emit('authenticated', result.user);
         return;
@@ -84,6 +104,20 @@ const login = async () => {
 
     signInError.value = result.error;
     password.value = '';
+};
+
+const completeOtp = () => {
+    markOtpVerified(pendingUser.value.uid);
+    emit('authenticated', pendingUser.value);
+    pendingUser.value = null;
+    emit('stageChanged', 'login');
+};
+
+const cancelOtp = async () => {
+    await signOutUser();
+    pendingUser.value = null;
+    password.value = '';
+    emit('stageChanged', 'login');
 };
 </script>
 

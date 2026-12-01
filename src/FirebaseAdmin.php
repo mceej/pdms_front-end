@@ -118,7 +118,7 @@ class FirebaseAdmin
      *
      * @param array<string, string> $paths
      *
-     * @return array{accountId: ?string, reachedGoogle: bool, failed: array<int, string>,
+     * @return array{accountId: ?string, accountEmail: ?string, reachedGoogle: bool, failed: array<int, string>,
      *               values: array<string, mixed>}
      */
     public function readManyForToken(string $idToken, array $paths): array
@@ -141,6 +141,7 @@ class FirebaseAdmin
         unset($replies['~token']);
 
         $localId = $identity['body']['users'][0]['localId'] ?? null;
+        $email = $identity['body']['users'][0]['email'] ?? null;
         $values = [];
         $failed = [];
 
@@ -161,6 +162,7 @@ class FirebaseAdmin
         return [
             // Only a reply Google actually accepted says who is calling.
             'accountId' => $identity['status'] === 200 && is_string($localId) ? $localId : null,
+            'accountEmail' => $identity['status'] === 200 && is_string($email) ? $email : null,
             // A status of nought means no answer came back at all. That is a
             // blip on the way to Google, not a session that has ended, and
             // the two deserve different things said about them.
