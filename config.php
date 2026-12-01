@@ -26,7 +26,7 @@ return [
 
     'otpMail' => [
         'fromAddress' => getenv('OTP_FROM_ADDRESS') ?: '',
-        'fromName' => getenv('OTP_FROM_NAME') ?: 'DSWD DATS',
+        'fromName' => getenv('OTP_FROM_NAME') ?: 'DSWD XI PDMS',
         'smtpUrl' => getenv('OTP_SMTP_URL') ?: '',
         'smtpUsername' => getenv('OTP_SMTP_USERNAME') ?: '',
         'smtpPassword' => getenv('OTP_SMTP_PASSWORD') ?: '',

@@ -20,7 +20,7 @@
         </p>
 
         <div class="form-group">
-            <label for="otp">One-time password</label>
+            <label for="otp">One-time pin</label>
             <input
                 id="otp"
                 ref="otpInput"
@@ -203,13 +203,14 @@ const resend = async () => {
 
 .sent-notice {
     display: flex;
+    align-items: center;
     gap: 8px;
     margin: 0;
     padding: 11px 13px;
-    border: 1px solid #bbf7d0;
+    border: 1px solid #c7d2fe;
     border-radius: 6px;
-    background: #f0fdf4;
-    color: #166534;
+    background: #eef2ff;
+    color: #3730a3;
     font-size: 13px;
 }
 
