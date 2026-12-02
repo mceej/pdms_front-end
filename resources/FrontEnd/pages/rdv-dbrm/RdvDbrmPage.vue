@@ -19,13 +19,12 @@
                     :current-time="currentTime"
                     payout-type="ECT"
                     :served-list-form="servedListForm"
-                    :served-province-options="provinceOptions"
-                    :served-municipality-options="municipalityOptions"
-                    :served-barangay-options="barangayOptions"
                     :served-list-rows="importedLists"
+                    :history-error="historyError"
                     :is-uploading="isUploading"
                     :served-list-message="importMessage"
                     :served-list-error="importFailed"
+                    :error-report="errorReport"
                     @select-served-list-file="onFileChosen"
                     @delete-served-list="askToDeleteImport"
                     @upload-served-list="uploadServedList"
@@ -58,15 +57,16 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
-import AppSidebar from '../../components/AppSidebar.vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import AppFooter from '../../components/AppFooter.vue';
+import AppSidebar from '../../components/AppSidebar.vue';
 import LogoutConfirmDialog from '../../components/LogoutConfirmDialog.vue';
-import DashboardPage from '../../dashboard/DashboardPage.vue';
 import ServerListPage from '../../components/ServerListPage.vue';
-import { loadGeographies, placeNames } from '../../data/geographies.js';
-import { deleteServedList, importServedList, subscribeServedLists } from '../../data/servedLists.js';
+import DashboardPage from '../../dashboard/DashboardPage.vue';
+import { deleteServedList, subscribeServedLists } from '../../data/servedLists.js';
 import RdvTargetPage from './DbrmTargetPage.vue';
+
+import { useServedListImport } from '../../composables/useServedListImport.js';
 
 const emit = defineEmits(['logout']);
 const sidebarItems = [
@@ -78,66 +78,17 @@ const activePage = ref('dashboard');
 const logoutDialogOpen = ref(false);
 const servedListForm = ref({
     disasterName: '',
-    programType: '',
+    programType: 'ECT',
     province: '',
     municipality: '',
     barangay: '',
     file: null,
 });
-const places = ref([]);
 const importedLists = ref([]);
-const isUploading = ref(false);
-const importMessage = ref('');
-const importFailed = ref(false);
+const historyError = ref('');
+const { isUploading, importMessage, importFailed, errorReport, onFileChosen, uploadServedList } =
+    useServedListImport(servedListForm, 'ECT');
 let unsubscribeServedLists = () => {};
-
-const provinceOptions = computed(() => placeNames(places.value, 'province'));
-const municipalityOptions = computed(
-    () => placeNames(places.value, 'municipality', servedListForm.value.province || null)
-);
-const barangayOptions = computed(
-    () => placeNames(places.value, 'barangay', servedListForm.value.municipality || null)
-);
-
-const onFileChosen = (event) => {
-    servedListForm.value.file = event?.target?.files?.[0] || null;
-    importMessage.value = '';
-    importFailed.value = false;
-};
-
-const uploadServedList = async () => {
-    if (!servedListForm.value.file) {
-        importFailed.value = true;
-        importMessage.value = 'Choose a CSV file first.';
-        return;
-    }
-
-    isUploading.value = true;
-    importMessage.value = '';
-    importFailed.value = false;
-
-    const result = await importServedList({
-        file: servedListForm.value.file,
-        province: servedListForm.value.province,
-        municipality: servedListForm.value.municipality,
-        barangay: servedListForm.value.barangay,
-        disasterType: servedListForm.value.disasterName || '',
-        programType: servedListForm.value.programType || '',
-        program: servedListForm.value.program || 'ECT',
-    });
-
-    isUploading.value = false;
-
-    if (!result.ok) {
-        importFailed.value = true;
-        importMessage.value = result.message;
-        return;
-    }
-
-    const skipped = result.skipped?.length ? ` (${result.skipped.length} skipped)` : '';
-    importMessage.value = `Imported ${result.rowsImported} of ${result.rowsRead} rows into ${result.where}${skipped}.`;
-    servedListForm.value.file = null;
-};
 
 const importToDelete = ref(null);
 
@@ -164,17 +115,17 @@ const confirmDeleteImport = async () => {
 const currentTime = ref(new Date().toLocaleString());
 let clockTimer;
 
-onMounted(async () => {
-    places.value = await loadGeographies();
+onMounted(() => {
     unsubscribeServedLists = subscribeServedLists((lists) => {
         importedLists.value = lists.map((list) => ({
             id: list.id,
+            is_own_import: list.isOwnImport,
             file_name: list.fileName,
             imported_at: new Date(list.importedAt).toLocaleString(),
             imported_by: list.importedByName,
             rows_imported: list.rowsImported ?? 0,
         }));
-    });
+    }, 0, false, (message) => { historyError.value = message; });
 });
 
 onUnmounted(() => unsubscribeServedLists());

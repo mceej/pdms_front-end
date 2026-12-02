@@ -51,7 +51,13 @@
       class="dashboard-table"
       :class="{ 'clickable-rows': activeLevel !== 'detail' }"
     >
-      <Column field="name" header="Name" sortable />
+      <Column field="name" header="Name" sortable>
+        <template #body="{ data }">
+          <div class="location-cell">
+            <span>{{ data.name }}</span>
+          </div>
+        </template>
+      </Column>
       <Column field="target" header="Total Target" sortable>
         <template #body="{ data }">
           {{ data.target ? data.target.toLocaleString() : '-----' }}
@@ -104,11 +110,11 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
-import MultiSelect from 'primevue/multiselect';
 import Checkbox from 'primevue/checkbox';
 import ColumnGroup from 'primevue/columngroup';
+import MultiSelect from 'primevue/multiselect';
 import Row from 'primevue/row';
+import { computed, ref, watch } from 'vue';
 
 const props = defineProps({
   breadcrumbItems: { type: Array, required: true },
@@ -221,6 +227,10 @@ const emit = defineEmits([
 
 .dashboard-breadcrumb :deep(.p-menuitem-link:hover) {
   background: #dceafa;
+}
+
+.dashboard-breadcrumb :deep(.pi-home) {
+  font-size: 1.40rem;
 }
 
 .dashboard-breadcrumb :deep(.p-breadcrumb-list > li:last-child .p-menuitem-link),
@@ -338,6 +348,12 @@ const emit = defineEmits([
 :deep(.p-datatable-tfoot .total-target),
 :deep(.p-datatable-tfoot .total-paid) {
   color: #000000;
+}
+
+.location-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .paid-cell {

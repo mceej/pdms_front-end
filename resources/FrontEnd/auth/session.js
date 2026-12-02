@@ -1,12 +1,18 @@
 // Signing in and out, and working out which page the signed-in person gets.
 import {
+    browserSessionPersistence,
     onAuthStateChanged,
+    setPersistence,
     signInWithEmailAndPassword,
     signOut,
 } from 'firebase/auth';
 import { get, ref as databaseRef } from 'firebase/database';
 import { auth, database, isFirebaseConfigured } from '../firebase/app.js';
 import { forgetGeographies } from '../data/geographies.js';
+import { requestLoginOtp } from '../data/loginOtp.js';
+import { startBrowserSession, stopBrowserSession } from './browserSession.js';
+
+const OTP_SESSION_PREFIX = 'pdms.otpVerified.';
 
 const SIGN_IN_ERRORS = {
     'auth/invalid-email': 'Enter a valid email address.',
@@ -83,6 +89,7 @@ export const signIn = async (email, password) => {
     let credential;
 
     try {
+        await setPersistence(auth, browserSessionPersistence);
         credential = await signInWithEmailAndPassword(auth, email, password);
     } catch (error) {
         return { error: SIGN_IN_ERRORS[error.code] || 'Unable to sign in. Try again.' };
@@ -92,10 +99,43 @@ export const signIn = async (email, password) => {
 
     if (described.error) {
         await signOut(auth);
+
+        return described;
     }
 
-    return described;
+    const otp = await requestLoginOtp();
+
+    if (! otp.ok) {
+        await signOut(auth);
+
+        return { error: otp.message };
+    }
+
+    if (otp.verified) {
+        markOtpVerified(credential.user.uid);
+
+        return described;
+    }
+
+    return {
+        otpRequired: true,
+        user: described.user,
+        maskedEmail: otp.email,
+        expiresIn: otp.expiresIn,
+    };
 };
+
+export const markOtpVerified = (uid) => {
+    window.sessionStorage.setItem(`${OTP_SESSION_PREFIX}${uid}`, 'true');
+};
+
+export const startVerifiedBrowserSession = (onSessionEnded) => {
+    if (auth?.currentUser) {
+        startBrowserSession(auth.currentUser, onSessionEnded);
+    }
+};
+
+const hasVerifiedOtp = (uid) => window.sessionStorage.getItem(`${OTP_SESSION_PREFIX}${uid}`) === 'true';
 
 /**
  * Sign out. The app returns to the login page either way.
@@ -103,6 +143,11 @@ export const signIn = async (email, password) => {
 export const signOutUser = async () => {
     // Nothing one person loaded should still be in memory for the next.
     forgetGeographies();
+    stopBrowserSession();
+
+    if (auth?.currentUser) {
+        window.sessionStorage.removeItem(`${OTP_SESSION_PREFIX}${auth.currentUser.uid}`);
+    }
 
     if (! isFirebaseConfigured) {
         return;
@@ -119,7 +164,7 @@ export const signOutUser = async () => {
  * Call back with the signed-in person, or null, whenever that changes.
  * Runs once on start-up, which is what keeps someone signed in across a refresh.
  */
-export const watchSession = (onChange) => {
+export const watchSession = (onChange, onSessionEnded) => {
     if (! isFirebaseConfigured) {
         onChange(null);
 
@@ -128,6 +173,13 @@ export const watchSession = (onChange) => {
 
     return onAuthStateChanged(auth, async (user) => {
         if (user === null) {
+            stopBrowserSession();
+            onChange(null);
+
+            return;
+        }
+
+        if (! hasVerifiedOtp(user.uid)) {
             onChange(null);
 
             return;
@@ -142,6 +194,7 @@ export const watchSession = (onChange) => {
             return;
         }
 
+        startBrowserSession(user, onSessionEnded);
         onChange(described.user);
     });
 };

@@ -47,24 +47,29 @@ export const subscribeServedListAvailability = (onChange) => {
  *
  * @return {function} call it to stop watching
  */
-export const subscribeServedLists = (onChange, howMany = 50) => {
+export const subscribeServedLists = (onChange, howMany = 50, ownOnly = false, onError = () => {}) => {
     if (database === null) {
-        onChange([]);
+        onError("Import history is unavailable. Check your connection and reload the page.");
 
         return () => {};
     }
 
-    const recent = query(databaseRef(database, 'servedLists'), orderByChild('importedAt'), limitToLast(howMany));
+    const source = databaseRef(database, 'servedLists');
+    const recent = ownOnly || !howMany ? source : query(source, orderByChild('importedAt'), limitToLast(howMany));
 
     return onValue(
         recent,
         (snapshot) => {
             const value = snapshot.val() || {};
-            const list = Object.entries(value).map(([id, entry]) => ({ id, ...entry }));
+            const list = Object.entries(value).map(([id, entry]) => ({
+                id, ...entry, isOwnImport: entry.importedBy === auth?.currentUser?.uid,
+            }))
+                .filter((entry) => !ownOnly || entry.importedBy === auth?.currentUser?.uid);
 
+            onError('');
             onChange(list.sort((one, two) => (two.importedAt || 0) - (one.importedAt || 0)));
         },
-        () => onChange([])
+        () => onError('Could not load import history. Check your connection and reload the page.')
     );
 };
 
@@ -91,7 +96,7 @@ export const deleteServedList = async (servedListId) => {
     try {
         response = await fetch(ENDPOINT, { method: 'POST', body: form });
     } catch {
-        return { ok: false, message: 'Cannot reach the server. Check that it is running.' };
+        return { ok: false, message: 'Cannot reach the server. Check your connection and please try again.' };
     }
 
     const body = await response.json().catch(() => ({}));
@@ -144,12 +149,12 @@ export const importServedList = async (details) => {
     try {
         response = await fetch(ENDPOINT, { method: 'POST', body: form });
     } catch {
-        return { ok: false, message: 'Cannot reach the server. Check that it is running.' };
+        return { ok: false, message: 'Cannot reach the server. Check your connection and please try again.' };
     }
 
     const body = await response.json().catch(() => ({}));
 
-    if (response.ok) {
+    if (response.ok && Number.isFinite(body.rowsImported)) {
         return { ok: true, ...body };
     }
 

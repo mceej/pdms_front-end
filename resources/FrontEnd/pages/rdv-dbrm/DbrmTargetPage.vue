@@ -50,59 +50,35 @@
             role="region"
             aria-label="Target management table"
             tabindex="0"
-            :style="{ '--visible-row-height': `${visibleTargets.length ? visibleTargets.length * 76 : 100}px` }"
         >
             <table :class="['target-table', { 'drmd-table': isDrmd }]">
-                <colgroup v-if="isDrmd">
-                    <col class="payout-type-column" />
-                    <col class="type-column" />
-                    <col class="beneficiary-column" />
-                    <col class="disbursement-column" />
-                    <col class="payout-column" />
-                    <col class="date-column" />
-                    <col class="date-column" />
-                    <col class="action-column" />
-                </colgroup>
-                <colgroup v-else>
-                    <col class="payout-type-column" />
-                    <col class="program-column" />
-                    <col class="assistance-column" />
-                    <col class="beneficiary-column" />
-                    <col class="disbursement-column" />
-                    <col class="payout-column" />
-                    <col class="date-column" />
-                    <col class="date-column" />
-                    <col class="action-column" />
-                </colgroup>
                 <thead>
                     <tr>
-                        <th>Payout Type</th>
-                        <th v-if="isDrmd">Disaster Type</th>
+                        <th v-if="isDrmd">Program Type</th>
+                        <th v-if="isDrmd">Type of Assistance</th>
                         <template v-else>
                             <th>Program Type</th>
                             <th>Type of Assistance</th>
                         </template>
                         <th>Target Beneficiary</th>
-                        <th>Target Disbursement</th>
                         <th>Payout Site</th>
-                        <th>Date Start</th>
-                        <th>Date End</th>
+                        <th>Start Date</th>
+                        <th>End Date</th>
                         <th class="action-col">Action</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr v-if="isLoading" class="table-note">
-                        <td :colspan="isDrmd ? 8 : 9">Loading targets…</td>
+                        <td :colspan="isDrmd ? 7 : 8">Loading targets…</td>
                     </tr>
                     <tr v-for="target in visibleTargets" :key="target.id">
-                        <td>{{ target.payoutType }}</td>
-                        <td v-if="isDrmd">{{ target.disasterName }}</td>
+                        <td v-if="isDrmd">{{ target.programType || 'ECT' }}</td>
+                        <td v-if="isDrmd">{{ target.assistanceType || 'Cash Relief Assistance' }}</td>
                         <template v-else>
                             <td>{{ target.programType }}</td>
                             <td>{{ target.assistanceType }}</td>
                         </template>
                         <td>{{ formatAmount(target.targetBeneficiary) }}</td>
-                        <td>{{ formatAmount(target.targetDisbursement) }}</td>
                         <td class="payout-cell">
                             <button
                                 type="button"
@@ -128,7 +104,7 @@
                             <button
                                 type="button"
                                 class="edit-target-button"
-                                :aria-label="`Edit target ${isDrmd ? target.disasterName : target.programType}`"
+                                :aria-label="`Edit target ${target.programType || 'ECT'}`"
                                 title="Edit target"
                                 @click="openEditTarget(target)"
                             >
@@ -136,8 +112,8 @@
                             </button>
                         </td>
                     </tr>
-                    <tr v-if="visibleTargets.length === 0">
-                        <td class="empty-targets" :colspan="isDrmd ? 8 : 9">No targets found.</td>
+                    <tr v-if="!isLoading && visibleTargets.length === 0">
+                        <td class="empty-targets" :colspan="isDrmd ? 7 : 8">No targets found.</td>
                     </tr>
                 </tbody>
             </table>
@@ -163,12 +139,9 @@
         <div v-if="showTargetDialog" class="dialog-backdrop" @click.self="closeTargetDialog">
             <form class="target-dialog" @submit.prevent="saveTarget">
                 <h2>{{ editingTargetId === null ? 'Add New Target' : 'Edit Target' }}</h2>
-                <label>
-                    Payout Type
-                    <select v-model="targetDraft.payoutType" class="payout-type-select">
-                        <option>CCAM</option>
-                        <option>Cash Assistance</option>
-                    </select>
+                <label v-if="isDrmd">
+                    Program Type
+                    <input v-model="targetDraft.programType" class="readonly-input" readonly />
                 </label>
                 <label v-if="!isDrmd">
                     Program Type
@@ -176,7 +149,7 @@
                         <option v-for="program in programTypes" :key="program">{{ program }}</option>
                     </select>
                 </label>
-                <div v-else class="dropdown-field">
+                <div v-else-if="!isDrmd" class="dropdown-field">
                     <span class="dropdown-field-label">Disaster Type</span>
                     <div :class="['ss-control', { 'ss-open': openField === disasterField.key }]">
                         <input
@@ -214,17 +187,21 @@
                     </ul>
                     <p v-if="disasterError" class="field-error" role="alert">{{ disasterError }}</p>
                 </div>
+                <label v-if="isDrmd">
+                    Type of Assistance
+                    <select v-model="targetDraft.assistanceType" class="assistance-type-select" required>
+                        <option value="" disabled>Select type of assistance</option>
+                        <option v-for="option in assistanceTypes" :key="option" :value="option">{{ option }}</option>
+                    </select>
+                </label>
                 <label v-if="!isDrmd">
                     Type of Assistance
                     <input v-model="targetDraft.assistanceType" required />
                 </label>
                 <label>
                     Target Beneficiary
-                    <input v-model.number="targetDraft.targetBeneficiary" type="number" min="0" required />
-                </label>
-                <label>
-                    Target Disbursement
-                    <input v-model.number="targetDraft.targetDisbursement" type="number" min="0" required />
+                    <input v-model="targetDraft.targetBeneficiary" type="number" min="0" step="1" required />
+                    <span v-if="beneficiaryError" class="field-error" role="alert">{{ beneficiaryError }}</span>
                 </label>
 
                 <div class="dropdown-field">
@@ -293,12 +270,13 @@
                 </label>
                 <label>
                     Date End
-                    <input v-model="targetDraft.dateEnd" type="date" required />
+                    <input v-model="targetDraft.dateEnd" type="date" :min="targetDraft.dateStart" required />
+                    <span v-if="dateError" class="field-error" role="alert">{{ dateError }}</span>
                 </label>
                 <p v-if="saveError" class="save-error">{{ saveError }}</p>
                 <div class="dialog-actions">
                     <button type="button" class="cancel-button" @click="closeTargetDialog">Cancel</button>
-                    <button type="submit" class="save-target-button" :disabled="isSaving">
+                    <button type="submit" class="save-target-button" :disabled="isSaving || !isFormComplete">
                         {{ editingTargetId === null ? 'Add Target' : 'Save Changes' }}
                     </button>
                 </div>
@@ -340,6 +318,7 @@ import AppFooter from '../../components/AppFooter.vue';
 import { searchableText, useDebounced } from '../../support/useDebounced.js';
 import { recordActivity } from '../../data/auditLog.js';
 import { saveTarget as persistTarget, subscribeTargets } from '../../data/targets.js';
+import { loadPsgcProvinces, loadPsgcMunicipalities, loadPsgcBarangays } from '../../data/psgcLocations.js';
 
 const props = defineProps({
     pageTitle: { type: String, required: true },
@@ -347,6 +326,7 @@ const props = defineProps({
 });
 
 const programTypes = ['AICS', 'AICS-Uplift', 'AKAP', 'ECT'];
+const assistanceTypes = ['Food Assistance', 'Cash Relief Assistance', 'Educational Assistance'];
 const disasterNames = [
     'Earthquake',
     'Flood',
@@ -360,8 +340,8 @@ const disasterNames = [
     'Tropical Storm',
 ];
 const isDrmd = computed(() => props.variant === 'drmd');
-const filterLabel = computed(() => (isDrmd.value ? 'Disaster Type' : 'Program Type'));
-const filterOptions = computed(() => (isDrmd.value ? disasterNames : programTypes));
+const filterLabel = computed(() => (isDrmd.value ? 'Type of Assistance' : 'Program Type'));
+const filterOptions = computed(() => (isDrmd.value ? assistanceTypes : programTypes));
 const search = ref('');
 const page = ref(1);
 const pageSize = 10;
@@ -379,6 +359,8 @@ const targetDraft = ref(createEmptyTarget());
 const payoutOpen = ref(false);
 const payoutError = ref('');
 const disasterError = ref('');
+const beneficiaryError = ref('');
+const dateError = ref('');
 const expandedPayoutId = ref(null);
 const targets = ref([]);
 const isLoading = ref(true);
@@ -391,7 +373,7 @@ let unsubscribeTargets = () => {};
 function createEmptyTarget() {
     const target = {
         payoutType: isDrmd.value ? 'ECT' : 'AICS',
-        targetBeneficiary: 0,
+        targetBeneficiary: '',
         targetDisbursement: 0,
         province: '',
         city: '',
@@ -401,7 +383,8 @@ function createEmptyTarget() {
     };
 
     if (isDrmd.value) {
-        target.disasterName = '';
+        target.programType = 'ECT';
+        target.assistanceType = '';
     } else {
         target.programType = programTypes[0];
         target.assistanceType = 'Cash Assistance';
@@ -417,14 +400,31 @@ const draftPayoutSummary = computed(() =>
         .join(' › '),
 );
 
+const isWholeBeneficiaryTarget = computed(() => {
+    const value = Number(targetDraft.value.targetBeneficiary);
+    return targetDraft.value.targetBeneficiary !== '' && Number.isInteger(value) && value >= 0;
+});
+
+const isFormComplete = computed(() => {
+    const draft = targetDraft.value;
+    return Boolean(
+        draft.programType
+        && draft.assistanceType
+        && isWholeBeneficiaryTarget.value
+        && draft.province
+        && draft.city
+        && draft.barangay
+        && draft.dateStart
+        && draft.dateEnd
+        && draft.dateEnd >= draft.dateStart
+    );
+});
+
 const togglePayoutDetails = (id) => {
     expandedPayoutId.value = expandedPayoutId.value === id ? null : id;
 };
 
-// Location data from the Philippine Standard Geographic Code (PSGC) API
-const PSGC_BASE = 'https://psgc.gitlab.io/api';
-const NCR_CODE = '130000000';
-const NCR_NAME = 'Metro Manila (NCR)';
+// Share Region XI locations with the served list import.
 const provinces = ref([]);
 const cities = ref([]);
 const barangays = ref([]);
@@ -441,22 +441,12 @@ const provinceNames = computed(() => provinces.value.map((item) => item.name));
 const cityNames = computed(() => cities.value.map((item) => item.name));
 const barangayNames = computed(() => barangays.value.map((item) => item.name));
 const codeFor = (list, name) => list.find((item) => item.name === name)?.code;
-const byName = (a, b) => a.name.localeCompare(b.name);
-
-const fetchPsgc = async (path) => {
-    const response = await fetch(`${PSGC_BASE}${path}`);
-    if (!response.ok) throw new Error(`PSGC request failed (${response.status})`);
-    const data = await response.json();
-    return data.map(({ code, name }) => ({ code, name })).sort(byName);
-};
-
 const loadProvinces = () => {
     if (!provincesPromise) {
         provincesLoading.value = true;
-        provincesPromise = fetchPsgc('/provinces/')
+        provincesPromise = loadPsgcProvinces()
             .then((list) => {
-                // NCR has no provinces in PSGC, so it is listed as its own entry.
-                provinces.value = [...list, { code: NCR_CODE, name: NCR_NAME }].sort(byName);
+                provinces.value = list;
             })
             .catch(() => {
                 provincesPromise = null;
@@ -472,16 +462,13 @@ const loadProvinces = () => {
 const loadCities = async (provinceName) => {
     const requestId = ++cityRequestId;
     cities.value = [];
+    citiesLoading.value = false;
     const code = codeFor(provinces.value, provinceName);
     if (!code) return;
 
-    const path =
-        code === NCR_CODE
-            ? `/regions/${code}/cities-municipalities/`
-            : `/provinces/${code}/cities-municipalities/`;
     citiesLoading.value = true;
     try {
-        const list = await fetchPsgc(path);
+        const list = await loadPsgcMunicipalities(code);
         if (requestId === cityRequestId) cities.value = list;
     } catch {
         if (requestId === cityRequestId) payoutLoadError.value = loadErrorMessage;
@@ -493,12 +480,13 @@ const loadCities = async (provinceName) => {
 const loadBarangays = async (cityName) => {
     const requestId = ++barangayRequestId;
     barangays.value = [];
+    barangaysLoading.value = false;
     const code = codeFor(cities.value, cityName);
     if (!code) return;
 
     barangaysLoading.value = true;
     try {
-        const list = await fetchPsgc(`/cities-municipalities/${code}/barangays/`);
+        const list = await loadPsgcBarangays(code);
         if (requestId === barangayRequestId) barangays.value = list;
     } catch {
         if (requestId === barangayRequestId) payoutLoadError.value = loadErrorMessage;
@@ -655,11 +643,32 @@ const closeFieldOnOutsidePointer = (event) => {
 
 watch([payoutOpen, showTargetDialog], closeFieldList);
 
+watch(() => targetDraft.value.targetBeneficiary, (value) => {
+    if (value === '') {
+        beneficiaryError.value = '';
+        return;
+    }
+
+    const number = Number(value);
+    beneficiaryError.value = Number.isInteger(number) && number >= 0
+        ? ''
+        : 'Enter a whole number of zero or more.';
+});
+
+watch(
+    [() => targetDraft.value.dateStart, () => targetDraft.value.dateEnd],
+    ([startDate, endDate]) => {
+        dateError.value = startDate && endDate && endDate < startDate
+            ? 'End Date must be the same as or later than Start Date.'
+            : '';
+    },
+);
+
 const filteredTargets = computed(() => {
     const query = search.value.trim().toLowerCase();
     return targets.value.filter((target) => {
         const matchesSearch = !query || Object.values(target).join(' ').toLowerCase().includes(query);
-        const selectedField = isDrmd.value ? target.disasterName : target.programType;
+        const selectedField = isDrmd.value ? target.assistanceType : target.programType;
         const matchesSelection =
             selectedPrograms.value.length === 0 || selectedPrograms.value.includes(selectedField);
         return matchesSearch && matchesSelection;
@@ -701,6 +710,8 @@ const openAddTarget = () => {
     payoutOpen.value = false;
     payoutError.value = '';
     disasterError.value = '';
+    beneficiaryError.value = '';
+    dateError.value = '';
     payoutLoadError.value = '';
     cities.value = [];
     barangays.value = [];
@@ -711,6 +722,10 @@ const openAddTarget = () => {
 const openEditTarget = (target) => {
     editingTargetId.value = target.id;
     targetDraft.value = { ...target };
+    if (isDrmd.value) {
+        targetDraft.value.programType = 'ECT';
+        targetDraft.value.assistanceType ||= 'Cash Relief Assistance';
+    }
     payoutOpen.value = false;
     payoutError.value = '';
     disasterError.value = '';
@@ -723,19 +738,44 @@ const closeTargetDialog = () => {
 };
 
 const saveTarget = () => {
-    if (!isDrmd.value) {
-        const { province, city, barangay } = targetDraft.value;
-        if (![province, city, barangay].every((part) => (part || '').trim())) {
-            payoutError.value = 'Fill in Province, City/ Municipality and Barangay.';
-            payoutOpen.value = true;
-            return;
-        }
+    beneficiaryError.value = '';
+    dateError.value = '';
+
+    if (!isWholeBeneficiaryTarget.value) {
+        beneficiaryError.value = 'Enter a whole number of zero or more.';
+        return;
+    }
+
+    if (targetDraft.value.dateEnd < targetDraft.value.dateStart) {
+        dateError.value = 'End Date must be the same as or later than Start Date.';
+        return;
+    }
+
+    const { province, city, barangay } = targetDraft.value;
+    if (![province, city, barangay].every((part) => (part || '').trim())) {
+        payoutError.value = 'Fill in Province, City/ Municipality and Barangay.';
+        payoutOpen.value = true;
+        return;
+    }
+    if (
+        provincesLoading.value || citiesLoading.value || barangaysLoading.value
+        || !codeFor(provinces.value, targetDraft.value.province)
+        || !codeFor(cities.value, targetDraft.value.city)
+        || !codeFor(barangays.value, targetDraft.value.barangay)
+    ) {
+        payoutError.value = 'Select a Region XI province and its city/municipality and barangay from the lists.';
+        payoutOpen.value = true;
+        return;
     }
     payoutError.value = '';
     saveError.value = '';
     pendingTargetSave.value = {
         isNew: editingTargetId.value === null,
-        target: { ...targetDraft.value },
+        target: {
+            ...targetDraft.value,
+            targetBeneficiary: Number(targetDraft.value.targetBeneficiary),
+            targetDisbursement: Number(targetDraft.value.targetDisbursement) || 0,
+        },
         targetId: editingTargetId.value,
     };
 };
@@ -793,6 +833,10 @@ onMounted(() => {
     unsubscribeTargets = subscribeTargets(isDrmd.value ? 'DRMD' : 'CIS', (list) => {
         targets.value = list.map((target) => ({
             ...target,
+            ...(isDrmd.value && {
+                programType: target.programType || 'ECT',
+                assistanceType: target.assistanceType || 'Cash Relief Assistance',
+            }),
             searchText: searchableText(
                 target.payoutType,
                 target.programType,
@@ -1008,7 +1052,6 @@ watch(search, () => { page.value = 1; });
     color: #fff;
 }
 
-/* Keep every target column within the page width without horizontal scrolling. */
 .target-table-scroll {
     flex: 1 1 auto;
     width: 100%;
@@ -1018,46 +1061,16 @@ watch(search, () => { page.value = 1; });
     margin: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    scrollbar-gutter: stable;
     border: 1px solid #dce3ed;
-    background-color: #fff;
-    background-image:
-        linear-gradient(to bottom, #f8faff 0 44px, #e4e8ef 44px 45px, transparent 45px),
-        repeating-linear-gradient(to bottom, #e4e8ef 0 1px, transparent 1px 76px);
-    background-position: left top, left 45px;
-    background-size: 100% 45px, 100% var(--visible-row-height);
-    background-repeat: no-repeat;
-    scrollbar-color: #9aa6b2 transparent;
-    scrollbar-width: thin;
-}
-
-.target-table-scroll::-webkit-scrollbar {
-    width: 12px;
-}
-
-.target-table-scroll::-webkit-scrollbar-track,
-.target-table-scroll::-webkit-scrollbar-button {
-    background: transparent;
-}
-
-.target-table-scroll::-webkit-scrollbar-button {
-    display: none;
-}
-
-.target-table-scroll::-webkit-scrollbar-thumb {
-    border: 3px solid transparent;
-    border-radius: 8px;
-    background-color: #9aa6b2;
-    background-clip: content-box;
+    background: #fff;
 }
 
 .target-table {
     width: 100%;
     min-width: 0;
-    table-layout: fixed;
+    table-layout: auto;
     border-collapse: collapse;
     border-spacing: 0;
-    background: #fff;
     color: #111827;
     font-size: 14px;
     font-weight: 500;
@@ -1065,33 +1078,11 @@ watch(search, () => { page.value = 1; });
     white-space: normal;
 }
 
-.target-table.drmd-table .payout-type-column { width: 11%; }
-.target-table.drmd-table .type-column { width: 14%; }
-.target-table.drmd-table .beneficiary-column { width: 15%; }
-.target-table.drmd-table .disbursement-column { width: 16%; }
-.target-table.drmd-table .payout-column { width: 17%; }
-.target-table.drmd-table .date-column { width: 10.5%; }
-.target-table.drmd-table .action-column { width: 6%; }
-
-.target-table:not(.drmd-table) .payout-type-column { width: 9%; }
-.target-table:not(.drmd-table) .program-column { width: 10%; }
-.target-table:not(.drmd-table) .assistance-column { width: 12%; }
-.target-table:not(.drmd-table) .beneficiary-column { width: 14%; }
-.target-table:not(.drmd-table) .disbursement-column { width: 15%; }
-.target-table:not(.drmd-table) .payout-column { width: 16%; }
-.target-table:not(.drmd-table) .date-column { width: 9%; }
-.target-table:not(.drmd-table) .action-column { width: 6%; }
-
 .target-table td {
     height: 76px;
     padding: 0 14px;
     border-top: 1px solid #e4e8ef;
-    font-weight: 500;
-    line-height: 1.25;
     overflow-wrap: anywhere;
-    text-align: left;
-    text-transform: uppercase;
-    vertical-align: middle;
 }
 
 .target-table th {
@@ -1108,8 +1099,7 @@ watch(search, () => { page.value = 1; });
 }
 
 .target-table .action-col {
-    padding-right: 8px;
-    padding-left: 8px;
+    width: auto;
     text-align: center;
     background: #fff;
 }
@@ -1126,6 +1116,22 @@ watch(search, () => { page.value = 1; });
     background: #f8faff;
 }
 
+.edit-target-button {
+    display: inline-grid;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: #273b83;
+    cursor: pointer;
+}
+
+.edit-target-button:hover {
+    background: #eaf0ff;
+}
+
 .payout-cell {
     vertical-align: middle;
 }
@@ -1134,9 +1140,11 @@ watch(search, () => { page.value = 1; });
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 4px 0;
-    border: 0;
-    background: transparent;
+    padding: 8px 10px;
+    border: 1px solid #e0e5f4;
+    border-radius: 8px;
+    background: #f8faff;
+    white-space: nowrap;
     color: #302b9c;
     cursor: pointer;
     font: inherit;
@@ -1159,30 +1167,13 @@ watch(search, () => { page.value = 1; });
 
 .payout-details li {
     display: grid;
-    grid-template-columns: 120px 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
 }
 
 .payout-details li span {
     color: #718096;
     font-weight: 600;
-}
-
-.edit-target-button {
-    display: grid;
-    width: 28px;
-    height: 28px;
-    margin: 0 auto;
-    place-items: center;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: #273b83;
-    cursor: pointer;
-}
-
-.edit-target-button:hover {
-    background: #eaf0ff;
 }
 
 .empty-targets {
@@ -1292,7 +1283,19 @@ watch(search, () => { page.value = 1; });
     opacity: 1;
 }
 
-.target-dialog .program-type-select {
+.target-dialog .readonly-input {
+    background: #edf1f6;
+    color: #39465a;
+    cursor: not-allowed;
+}
+
+.save-target-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+.target-dialog .program-type-select,
+.target-dialog .assistance-type-select {
     padding-right: 38px;
     appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23516074' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E");
