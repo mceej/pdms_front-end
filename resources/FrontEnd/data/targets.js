@@ -1,88 +1,76 @@
-// Payout targets, read and written straight from the database.
-// The security rules decide who may write which section.
-import { equalTo, orderByChild, push, query, ref as databaseRef, set, update } from 'firebase/database';
-import { onValue } from 'firebase/database';
-import { auth, database } from '../firebase/app.js';
+// Payout targets, read and saved through the server (public/api/targets.php).
+// The server runs every check, keeps the history and writes the audit entry,
+// so none of that can be skipped from the browser.
+import { auth } from '../firebase/app.js';
+
+const ENDPOINT = '/api/targets.php';
+const EXPIRED = 'Your session has expired. Sign in again.';
+const UNREACHABLE = 'Cannot reach the server. Check that it is running.';
 
 /**
- * Watch the targets of one section ('CIS' or 'DRMD').
+ * The targets of one section ('CIS' or 'DRMD') that the signed-in person may see.
  *
- * @return {function} call it to stop watching
+ * @return {Promise<object>} { ok: true, targets, readOnly } or { ok: false, message }
  */
-export const subscribeTargets = (section, onChange) => {
-    if (database === null) {
-        onChange([]);
+export const loadTargets = async (section) => {
+    const signedInUser = auth?.currentUser;
 
-        return () => {};
+    if (! signedInUser) {
+        return { ok: false, message: EXPIRED };
     }
 
-    const sectionTargets = query(databaseRef(database, 'targets'), orderByChild('section'), equalTo(section));
+    let response;
 
-    return onValue(
-        sectionTargets,
-        (snapshot) => {
-            const value = snapshot.val() || {};
-            const list = Object.entries(value).map(([id, target]) => ({
-                id,
-                ...target,
-                // Give the form back the names it uses for the location fields.
-                province: target.provinceName || '',
-                city: target.municipalityName || '',
-                barangay: target.barangayName || '',
-            }));
+    try {
+        const idToken = await signedInUser.getIdToken();
 
-            onChange(list.sort((one, two) => (two.createdAt || 0) - (one.createdAt || 0)));
-        },
-        () => onChange([])
-    );
+        response = await fetch(`${ENDPOINT}?section=${encodeURIComponent(section)}`, {
+            headers: { Authorization: `Bearer ${idToken}` },
+        });
+    } catch {
+        return { ok: false, message: UNREACHABLE };
+    }
+
+    const body = await response.json().catch(() => ({}));
+
+    if (! response.ok) {
+        return { ok: false, message: body.message || 'Could not load the targets.' };
+    }
+
+    return { ok: true, targets: body.targets || [], readOnly: Boolean(body.readOnly) };
 };
 
 /**
- * Add a target or change an existing one.
+ * Add a target (no id) or change an existing one.
  *
- * @return {Promise<object>} { ok: true, id } or { ok: false, message }
+ * @return {Promise<object>} { ok: true, id, target } or { ok: false, message }
  */
 export const saveTarget = async (section, target, id = null) => {
-    if (database === null) {
-        return { ok: false, message: 'Firebase is not set up yet.' };
+    const signedInUser = auth?.currentUser;
+
+    if (! signedInUser) {
+        return { ok: false, message: EXPIRED };
     }
 
-    const { province, city, barangay, searchText, id: ignored, ...rest } = target;
-
-    const record = {
-        ...rest,
-        section,
-        targetBeneficiary: Number(target.targetBeneficiary) || 0,
-        targetDisbursement: Number(target.targetDisbursement) || 0,
-        updatedAt: Date.now(),
-    };
-
-    // The form calls them province / city / barangay; the database uses the same
-    // names as payout records, so the two can be compared later.
-    if (province && city && barangay) {
-        record.provinceName = province;
-        record.municipalityName = city;
-        record.barangayName = barangay;
-    }
+    let response;
 
     try {
-        if (id === null) {
-            const created = push(databaseRef(database, 'targets'));
+        const idToken = await signedInUser.getIdToken();
 
-            await set(created, { ...record, createdAt: Date.now(), createdBy: auth?.currentUser?.uid || null });
-
-            return { ok: true, id: created.key };
-        }
-
-        await update(databaseRef(database, `targets/${id}`), record);
-
-        return { ok: true, id };
-    } catch (error) {
-        return {
-            ok: false,
-            message: error?.code === 'PERMISSION_DENIED'
-                ? 'Your role cannot change targets for this section.'
-                : 'Could not save the target. Try again.',
-        };
+        response = await fetch(ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idToken, section, id, target }),
+        });
+    } catch {
+        return { ok: false, message: UNREACHABLE };
     }
+
+    const body = await response.json().catch(() => ({}));
+
+    if (! response.ok) {
+        return { ok: false, message: body.message || 'Could not save the target. Try again.' };
+    }
+
+    return { ok: true, id: body.target?.id, target: body.target };
 };

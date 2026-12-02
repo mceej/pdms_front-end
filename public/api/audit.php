@@ -1,11 +1,12 @@
 <?php
 
 /**
- * The audit log: reading it, and adding to it.
+ * The audit log, read.
  *
- * Entries are written here rather than from the browser so that the address
- * and the person's identity come from the request itself, and so that nobody
- * can rewrite the history of what they did.
+ * Entries are only ever written by the server, as part of the action they
+ * record, so that the address and the person's identity come from the request
+ * itself and nobody can add to or rewrite the history of what they did. There
+ * is deliberately no way for a browser to write an entry.
  *
  * They are read here for the same reason the dashboard figures are: the page
  * asks for the one screenful it is showing instead of downloading the branch,
@@ -13,7 +14,6 @@
  *
  *   GET  /api/audit.php?module=User+Management&search=carlo&limit=10&offset=0
  *        Authorization: Bearer <Firebase ID token>
- *   POST /api/audit.php    { idToken, module, action, activity }
  *
  * Parameters on the GET, all optional:
  *   module                    one name, repeated as module[], or comma-separated
@@ -48,12 +48,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
         $badFilter = $exception->getMessage();
     }
 
-    $caller = requireAdminReading($admin, [
-        'auditLogs' => AuditLog::pathFor($filters, AuditLog::MAX_ENTRIES),
-    ]);
+    $path = AuditLog::pathFor($filters, AuditLog::MAX_ENTRIES);
+    $caller = requireAdminReading($admin, ['auditLogs' => $path, 'sessions' => 'sessions']);
 
     if ($badFilter !== null) {
         respond(['message' => $badFilter], 422);
+    }
+
+    // Sessions that ran out unnoticed are recorded first, so the log is current.
+    if (closeExpiredSessions($admin, $caller['values'])) {
+        $caller['values']['auditLogs'] = $admin->readMany(['auditLogs' => $path])['auditLogs'];
     }
 
     $log = new AuditLog($caller['values']['auditLogs'] ?? []);
@@ -67,6 +71,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
         'modules' => $log->modules(),
         'limit' => $limit,
         'offset' => $offset,
+        'timezone' => config()['timezone'],
         // Said plainly rather than quietly dropping the oldest entries.
         'warnings' => $log->reachedCap(AuditLog::MAX_ENTRIES)
             ? [
@@ -77,25 +82,4 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
     ]);
 }
 
-requireMethod('POST');
-
-$body = jsonBody();
-$accountId = $admin->accountIdForToken((string) ($body['idToken'] ?? ''));
-
-if ($accountId === null) {
-    respond(['message' => 'Sign in first.'], 401);
-}
-
-$profile = $admin->read('users/' . $accountId);
-
-if (! is_array($profile)) {
-    respond(['message' => 'That account has no profile.'], 403);
-}
-
-recordAudit($admin, $accountId, $profile, [
-    'module' => (string) ($body['module'] ?? ''),
-    'action' => (string) ($body['action'] ?? ''),
-    'activity' => (string) ($body['activity'] ?? ''),
-]);
-
-respond(['recorded' => true], 201);
+requireMethod('GET');

@@ -10,7 +10,13 @@ import { get, ref as databaseRef } from 'firebase/database';
 import { auth, database, isFirebaseConfigured } from '../firebase/app.js';
 import { forgetGeographies } from '../data/geographies.js';
 import { requestLoginOtp } from '../data/loginOtp.js';
-import { startBrowserSession, stopBrowserSession } from './browserSession.js';
+import { endSession } from '../data/sessions.js';
+import {
+    forgetServerSession,
+    serverSessionId,
+    startBrowserSession,
+    stopBrowserSession,
+} from './browserSession.js';
 
 const OTP_SESSION_PREFIX = 'pdms.otpVerified.';
 
@@ -144,6 +150,17 @@ export const signOutUser = async () => {
     // Nothing one person loaded should still be in memory for the next.
     forgetGeographies();
     stopBrowserSession();
+
+    // The server records Log Out: Signed Out. A session that already ended
+    // (timed out, or replaced) is not recorded twice. If the server cannot be
+    // reached, the session is recorded as timed out when its time is up.
+    const sessionId = serverSessionId();
+
+    if (sessionId && auth?.currentUser) {
+        await endSession(sessionId);
+    }
+
+    forgetServerSession();
 
     if (auth?.currentUser) {
         window.sessionStorage.removeItem(`${OTP_SESSION_PREFIX}${auth.currentUser.uid}`);

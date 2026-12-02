@@ -15,11 +15,11 @@
                 <button
                     type="button"
                     class="export-button"
-                    :disabled="isLoading || filteredRows.length === 0"
+                    :disabled="isLoading || isExporting || total === 0"
                     @click="openExportConfirmation"
                 >
                     <i class="pi pi-download" aria-hidden="true"></i>
-                    <span>Export CSV</span>
+                    <span>{{ isExporting ? 'Exporting…' : 'Export CSV' }}</span>
                 </button>
                 <div class="filter-control" ref="filterControl">
                     <button
@@ -72,15 +72,6 @@
                         </div>
                     </div>
                 </div>
-                <button
-                    type="button"
-                    class="export-button"
-                    :disabled="isExporting || isLoading"
-                    @click="exportLog"
-                >
-                    <i class="pi pi-download" aria-hidden="true"></i>
-                    <span>{{ isExporting ? 'Exporting…' : 'Export' }}</span>
-                </button>
             </div>
         </header>
 
@@ -99,8 +90,8 @@
                 <thead>
                     <tr>
                         <th>Timestamp</th>
-                        <th>Name</th>
-                        <th>User Type</th>
+                        <th>User Account</th>
+                        <th>User Role</th>
                         <th>Module</th>
                         <th>Actions</th>
                         <th>Activity</th>
@@ -113,7 +104,7 @@
                     </tr>
                     <tr v-for="row in visibleRows" :key="row.id">
                         <td>{{ row.timestamp }}</td>
-                        <td>{{ row.name }}</td>
+                        <td>{{ row.account || row.name }}</td>
                         <td>{{ row.userType }}</td>
                         <td>
                             <span class="module-tag">{{ row.module }}</span>
@@ -240,21 +231,7 @@
                         class="export-range-summary"
                         aria-live="polite"
                     >
-                        All {{ filteredRows.length }} matching records will be exported.
-                    </p>
-                    <p
-                        v-else-if="hasChosenDateRange && !exportDateRangeError && dateFilteredRows.length === 0"
-                        class="export-range-summary"
-                        aria-live="polite"
-                    >
-                        No records found for this date range.
-                    </p>
-                    <p
-                        v-else-if="hasChosenDateRange && !exportDateRangeError"
-                        class="export-range-summary"
-                        aria-live="polite"
-                    >
-                        {{ dateFilteredRows.length }} matching records in this date range will be exported.
+                        All {{ total }} matching records will be exported.
                     </p>
                     <p v-if="exportDateRangeError" class="export-range-error" role="alert">
                         {{ exportDateRangeError }}
@@ -271,7 +248,7 @@
                         <button
                             type="button"
                             class="export-confirm"
-                            :disabled="!canExportSelectedRows"
+                            :disabled="!canExport"
                             @click="confirmExport"
                         >
                             <i class="pi pi-download" aria-hidden="true"></i>
@@ -290,15 +267,16 @@ import AppFooter from '../../components/AppFooter.vue';
 import { exportAuditLog, fetchAuditLog } from '../../data/auditLog.js';
 import { useDebounced } from '../../support/useDebounced.js';
 
-const formatMoment = (milliseconds) => {
+// Shown in the server's time zone, so everyone sees the same time for an entry.
+const formatMoment = (milliseconds, timeZone) => {
     if (!milliseconds) {
         return '';
     }
 
     const moment = new Date(milliseconds);
-    const date = moment.toLocaleDateString('en-GB').replace(/\//g, '-');
+    const date = moment.toLocaleDateString('en-GB', { timeZone }).replace(/\//g, '-');
 
-    return `${date}, ${moment.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    return `${date}, ${moment.toLocaleTimeString([], { timeZone, hour: 'numeric', minute: '2-digit' })}`;
 };
 
 const search = ref('');
@@ -400,7 +378,7 @@ const loadPage = async () => {
     loggedModules.value = result.modules;
     visibleRows.value = result.entries.map((entry) => ({
         ...entry,
-        timestamp: formatMoment(entry.at),
+        timestamp: formatMoment(entry.at, result.timezone),
     }));
 
     // Narrowing the filter can leave the page past the end of what is left.
@@ -409,11 +387,11 @@ const loadPage = async () => {
     }
 };
 
-const exportLog = async () => {
+const exportLog = async (filters) => {
     isExporting.value = true;
     exportNotice.value = '';
 
-    const result = await exportAuditLog(currentFilters());
+    const result = await exportAuditLog(filters);
 
     isExporting.value = false;
 
@@ -434,21 +412,6 @@ const exportLog = async () => {
     loadPage();
 };
 
-const getRowDateKey = (row) => {
-    if (row.at !== undefined && row.at !== null) {
-        const date = new Date(row.at);
-        if (!Number.isNaN(date.getTime())) {
-            const year = date.getFullYear();
-            const month = String(date.getMonth() + 1).padStart(2, '0');
-            const day = String(date.getDate()).padStart(2, '0');
-            return `${year}-${month}-${day}`;
-        }
-    }
-
-    const match = String(row.timestamp ?? '').match(/^(\d{2})-(\d{2})-(\d{4})/);
-    return match ? `${match[3]}-${match[2]}-${match[1]}` : '';
-};
-
 const exportDateRangeError = computed(() => {
     if (exportScope.value !== 'range') return '';
     if (exportFromDate.value && exportToDate.value && exportFromDate.value > exportToDate.value) {
@@ -456,16 +419,6 @@ const exportDateRangeError = computed(() => {
     }
     return '';
 });
-
-const dateFilteredRows = computed(() =>
-    filteredRows.value.filter((row) => {
-        const dateKey = getRowDateKey(row);
-        return (
-            (!exportFromDate.value || dateKey >= exportFromDate.value) &&
-            (!exportToDate.value || dateKey <= exportToDate.value)
-        );
-    }),
-);
 
 const getCurrentDateInputValue = () => {
     const today = new Date();
@@ -475,14 +428,9 @@ const getCurrentDateInputValue = () => {
     return `${year}-${month}-${day}`;
 };
 
-const canExportSelectedRows = computed(() => {
-    if (exportScope.value === 'all') return filteredRows.value.length > 0;
-    return (
-        hasChosenDateRange.value &&
-        !exportDateRangeError.value &&
-        dateFilteredRows.value.length > 0
-    );
-});
+const canExport = computed(() =>
+    exportScope.value === 'all' || (hasChosenDateRange.value && !exportDateRangeError.value)
+);
 
 const openExportConfirmation = () => {
     exportScope.value = 'all';
@@ -492,38 +440,16 @@ const openExportConfirmation = () => {
     exportConfirmationOpen.value = true;
 };
 
-const exportCsv = () => {
-    const columns = [
-        ['Timestamp', 'timestamp'],
-        ['Name', 'name'],
-        ['User Type', 'userType'],
-        ['Module', 'module'],
-        ['Actions', 'action'],
-        ['Activity', 'activity'],
-        ['IP Address', 'ipAddress'],
-    ];
-    const escapeCsvValue = (value) => {
-        const text = String(value ?? '');
-        const safeText = /^[\s]*[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-        return `"${safeText.replaceAll('"', '""')}"`;
-    };
-    const rowsToExport = exportScope.value === 'range' ? dateFilteredRows.value : filteredRows.value;
-    const csv = [
-        columns.map(([label]) => escapeCsvValue(label)).join(','),
-        ...rowsToExport.map((row) => columns.map(([, key]) => escapeCsvValue(row[key])).join(',')),
-    ].join('\r\n');
-    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'audit-log.csv';
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
-};
-
 const confirmExport = () => {
+    const filters = currentFilters();
+
+    if (exportScope.value === 'range') {
+        filters.from = exportFromDate.value;
+        filters.to = exportToDate.value;
+    }
+
     exportConfirmationOpen.value = false;
-    exportCsv();
+    exportLog(filters);
 };
 
 const handleExportDialogKeydown = (event) => {

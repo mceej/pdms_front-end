@@ -86,7 +86,7 @@ An account marked **Inactive** cannot sign in at all — the status also disable
 | Data | Realtime Database (`asia-southeast1`) |
 | Security rules | [`database.rules.json`](database.rules.json) in this repository |
 
-The rules deny everything by default. A person reads their own profile and nobody else's; an administrator changes profiles, but reads the staff list through the server. Signed-in staff read targets, while Admin or the matching RDV Focal writes them. Payout records and the audit log are closed to the browser entirely — both are reached through the endpoints above, which check the caller first.
+The rules deny everything by default. A person reads their own profile and nobody else's; an administrator changes profiles, but reads the staff list through the server. Payout targets, payout records and the audit log are closed to the browser entirely — all three are reached through the endpoints above, which check the caller first.
 
 Those endpoints sign their own requests with the service-account key, which ignores the rules. The rules are the second lock, not the only one: every endpoint checks the caller's ID token and their role before it reads or writes anything.
 
@@ -97,7 +97,31 @@ npx firebase-tools login
 npx firebase-tools deploy --only database
 ```
 
-The database branches are `users`, `targets`, `geographies`, `payoutRecords`, `summaries` and `auditLogs`. Each holds flat records keyed by id, so the data can move to Firestore later without reshaping it.
+The database branches are `users`, `targets`, `targetHistory`, `geographies`, `payoutRecords`, `summaries` and `auditLogs`. Each holds flat records keyed by id, so the data can move to Firestore later without reshaping it.
+
+## Payout targets
+
+Targets are read and saved through `public/api/targets.php`; the checks live in `src/TargetRules.php`.
+
+- An administrator or MANCOM reads every section, an RDV Focal their own. An administrator or the section's RDV Focal writes; MANCOM only reads.
+- Target beneficiaries are a whole number of 1 or more, End Date is not before Start Date, and the province, city/municipality and barangay must be places in `geographies`, each inside the one above.
+- A target duplicates another when the section, program type, type of assistance and barangay match and the dates overlap. The same site on different days is allowed.
+- A saved target keeps its program type. Every add and edit is stored in `targetHistory/<target id>` with who, when and what changed, and in the audit log.
+
+Run `php scripts/check-target-rules.php` after changing a rule. `geographies` must hold the real PSGC places the forms offer; `php scripts/add-psgc-province.php` adds a province's towns and barangays.
+
+## Sign-in and sign-out log
+
+Every completed sign-in starts a session kept by the server, at `sessions/<account id>`, and is recorded in the audit log under the module **Authentication**:
+
+| Action | Activity | When |
+|---|---|---|
+| Log In | Logged in with password and OTP (or remembered device, or OTP-exempt account) | the sign-in completes in `public/api/login-otp.php` |
+| Log Out | Signed Out | the Logout button, through `public/api/session.php` |
+| Log Out | Session Time Out | the session is past its time; dated when it expired, even if the tab was closed |
+| Log Out | Session Terminated: signed in from another device | the same account signs in anywhere else |
+
+Each entry carries the time, account, role, IP address of the session's device and the session id. The browser cannot write audit entries at all. A session lasts `SESSION_HOURS` (8 by default); set `SESSION_HOURS=0.03` on the `php` service in `docker-compose.yml` to try a two-minute session. Run `php scripts/check-session-log.php` after changing `src/SessionLog.php`.
 
 ## Sample data
 

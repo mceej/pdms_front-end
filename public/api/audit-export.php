@@ -50,12 +50,16 @@ try {
     $badFilter = $exception->getMessage();
 }
 
-$caller = requireAdminReading($admin, [
-    'auditLogs' => AuditLog::pathFor($filters, AuditLog::MAX_EXPORT_ENTRIES),
-]);
+$path = AuditLog::pathFor($filters, AuditLog::MAX_EXPORT_ENTRIES);
+$caller = requireAdminReading($admin, ['auditLogs' => $path, 'sessions' => 'sessions']);
 
 if ($badFilter !== null) {
     respond(['message' => $badFilter], 422);
+}
+
+// Sessions that ran out unnoticed are recorded first, so the file is current.
+if (closeExpiredSessions($admin, $caller['values'])) {
+    $caller['values']['auditLogs'] = $admin->readMany(['auditLogs' => $path])['auditLogs'];
 }
 
 $log = new AuditLog($caller['values']['auditLogs'] ?? []);

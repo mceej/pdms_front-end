@@ -37,6 +37,10 @@ class GeographyIndex
 
             $key = $this->keyFor($level, (string) ($place['parentId'] ?? ''), $name);
             $this->byName[$key] = ['id' => (string) $id, 'name' => $name];
+
+            // A served list says MATI where the official name is City of Mati.
+            $shortKey = $this->keyFor($level, (string) ($place['parentId'] ?? ''), $this->shortName($name));
+            $this->byName[$shortKey] ??= ['id' => (string) $id, 'name' => $name];
         }
     }
 
@@ -63,7 +67,9 @@ class GeographyIndex
             return [$wanted, (string) ($place['name'] ?? '')];
         }
 
-        $found = $this->byName[$this->keyFor($level, (string) $parentId, $wanted)] ?? null;
+        $found = $this->byName[$this->keyFor($level, (string) $parentId, $wanted)]
+            ?? $this->byName[$this->keyFor($level, (string) $parentId, $this->shortName($wanted))]
+            ?? null;
 
         if ($found !== null) {
             return [$found['id'], $found['name']];
@@ -135,6 +141,15 @@ class GeographyIndex
             'barangayId' => $foundBarangay[0],
             'barangayName' => $foundBarangay[1],
         ];
+    }
+
+    /**
+     * A city's name without "City of" or "City", so MATI, MATI CITY and
+     * City of Mati are the same place.
+     */
+    private function shortName(string $name): string
+    {
+        return (string) preg_replace('/^city of\s+|\s+city$/i', '', trim($name));
     }
 
     private function keyFor(string $level, string $parentId, string $name): string

@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/../../src/FirebaseAdmin.php';
+require_once __DIR__ . '/../../src/SessionLog.php';
 
 // A stray warning printed into the body would corrupt the JSON and block the
 // status code, so send errors to the log instead of the response.
@@ -14,6 +15,9 @@ ini_set('log_errors', '1');
 header('Content-Type: application/json');
 // The body is always JSON; never let a browser decide otherwise and run it.
 header('X-Content-Type-Options: nosniff');
+
+// Every date the server writes or shows uses the configured time zone.
+date_default_timezone_set((require __DIR__ . '/../../config.php')['timezone']);
 
 /**
  * Stop on something the caller can do nothing about.
@@ -76,21 +80,69 @@ function jsonBody(): array
 /**
  * Write one entry to the audit log.
  *
+ * The entry may also carry its own time ('at', for a timeout recorded after
+ * the fact), its own 'ipAddress' (the session's device rather than whoever
+ * noticed it ended), and a session's 'sessionId', 'method' or 'reason'.
+ *
  * @param array<string, mixed> $profile the person's stored profile
- * @param array{module: string, action: string, activity: string} $entry
+ * @param array<string, mixed> $entry module, action and activity at least
  */
 function recordAudit(FirebaseAdmin $admin, string $accountId, array $profile, array $entry): void
 {
     $admin->push('auditLogs', [
-        'at' => (int) (microtime(true) * 1000),
+        'at' => (int) ($entry['at'] ?? microtime(true) * 1000),
         'uid' => $accountId,
         'name' => (string) ($profile['name'] ?? 'Unknown'),
+        'email' => (string) ($profile['email'] ?? ''),
         'userType' => trim(($profile['role'] ?? '') . ' ' . ($profile['section'] ?? '')),
         'module' => $entry['module'],
         'action' => $entry['action'],
         'activity' => $entry['activity'],
-        'ipAddress' => (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'),
-    ]);
+        'ipAddress' => (string) ($entry['ipAddress'] ?? $_SERVER['REMOTE_ADDR'] ?? 'unknown'),
+    ] + array_intersect_key($entry, array_flip(['sessionId', 'method', 'reason'])));
+}
+
+/**
+ * The session log, writing its entries through recordAudit.
+ */
+function sessionLog(FirebaseAdmin $admin): SessionLog
+{
+    return new SessionLog(
+        $admin,
+        (int) round(config()['sessionHours'] * 3600),
+        static fn (string $accountId, array $profile, array $entry) => recordAudit($admin, $accountId, $profile, $entry)
+    );
+}
+
+/**
+ * Record the timeouts of sessions that ended without anyone noticing, such as
+ * a closed tab. Returns true when it added entries, so the caller re-reads.
+ *
+ * A failure here never stops the page; it is logged and tried again next time.
+ *
+ * @param array<string, mixed> $values the branches read, with users and sessions
+ */
+function closeExpiredSessions(FirebaseAdmin $admin, array $values): bool
+{
+    try {
+        return sessionLog($admin)->closeExpired(
+            is_array($values['sessions'] ?? null) ? $values['sessions'] : [],
+            is_array($values['users'] ?? null) ? $values['users'] : [],
+            nowMs()
+        ) > 0;
+    } catch (RuntimeException $exception) {
+        error_log('DATS: could not close expired sessions: ' . $exception->getMessage());
+
+        return false;
+    }
+}
+
+/**
+ * The time now, in milliseconds, as every stored timestamp is.
+ */
+function nowMs(): int
+{
+    return (int) (microtime(true) * 1000);
 }
 
 /**

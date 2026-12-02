@@ -45,11 +45,11 @@ $cookieName = 'pdms_remembered_device';
 if ($action === 'begin') {
     $accountEmail = strtolower($signedIn['accountEmail'] ?? '');
     if (in_array($accountEmail, $settings['otpExemptEmails'], true)) {
-        respond(['verified' => true]);
+        respond(signedIn($admin, $accountId, $profile, 'password (OTP-exempt account)'));
     }
 
     if ($otp->isRemembered($accountId, (string) ($_COOKIE[$cookieName] ?? ''))) {
-        respond(['verified' => true]);
+        respond(signedIn($admin, $accountId, $profile, 'password (remembered device)'));
     }
 
     $email = trim((string) ($profile['email'] ?? ''));
@@ -96,10 +96,37 @@ if ($action === 'verify') {
         ]);
     }
 
-    respond(['verified' => true]);
+    respond(signedIn($admin, $accountId, $profile, 'password and OTP'));
 }
 
 respond(['message' => 'Unknown OTP action.'], 422);
+
+/**
+ * The sign-in is complete: start the session, record Log In, and tell the
+ * browser which session it now holds.
+ *
+ * @param array<string, mixed> $profile
+ *
+ * @return array<string, mixed>
+ */
+function signedIn(FirebaseAdmin $admin, string $accountId, array $profile, string $method): array
+{
+    // A sign-in that cannot be recorded does not go ahead.
+    try {
+        $session = sessionLog($admin)->start(
+            $accountId,
+            $profile,
+            $method,
+            (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'),
+            nowMs()
+        );
+    } catch (RuntimeException $exception) {
+        error_log('DATS: could not start a session: ' . $exception->getMessage());
+        respond(['message' => 'Could not start your session. Try again.'], 503);
+    }
+
+    return ['verified' => true, 'session' => $session];
+}
 
 function maskEmail(string $email): string
 {

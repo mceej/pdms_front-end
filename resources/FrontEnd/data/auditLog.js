@@ -1,6 +1,6 @@
-// The audit log. Entries are written by the server so that the address and the
-// person's identity come from the request, and so nobody can rewrite their own
-// history. They are read through the server too, so the browser needs no
+// The audit log. Entries are written only by the server, as part of the action
+// they record, so the address and the person's identity come from the request
+// and nobody can add to or rewrite their own history. The browser only reads. They are read through the server too, so the browser needs no
 // permission to read the log and carries one page instead of the whole branch.
 import { auth } from '../firebase/app.js';
 
@@ -69,6 +69,7 @@ export const fetchAuditLog = async (options = {}) => {
         total: body.total || 0,
         modules: body.modules || [],
         warnings: body.warnings || [],
+        timezone: body.timezone || undefined,
     };
 };
 
@@ -128,28 +129,4 @@ export const exportAuditLog = async (options = {}) => {
     saveFile(await response.blob(), fileName);
 
     return { ok: true, fileName };
-};
-
-/**
- * Record something the signed-in person did. Failures are ignored on purpose:
- * losing a log entry must never block the work itself.
- */
-export const recordActivity = async (module, action, activity) => {
-    const signedInUser = auth?.currentUser;
-
-    if (! signedInUser) {
-        return;
-    }
-
-    try {
-        const idToken = await signedInUser.getIdToken();
-
-        await fetch(ENDPOINT, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ idToken, module, action, activity }),
-        });
-    } catch {
-        // Nothing to do.
-    }
 };
