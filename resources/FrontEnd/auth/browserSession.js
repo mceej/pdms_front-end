@@ -1,108 +1,102 @@
-const SESSION_DURATION = 8 * 60 * 60 * 1000;
-const ACTIVE_SESSION_PREFIX = 'pdms.activeSession.';
-const TAB_SESSION_KEY = 'pdms.tabSession';
+// Watches the server's session for this tab, and says when it has ended.
+//
+// The server decides: it starts the session at sign-in, ends it after its
+// time, and ends it when the same account signs in somewhere else. This file
+// only keeps the session id the server gave this tab and asks about it.
+import { checkSession } from '../data/sessions.js';
 
-let expirationTimer = null;
-let storageListener = null;
-let currentSession = null;
+const SESSION_KEY = 'pdms.serverSession';
+const CHECK_EVERY = 60 * 1000;
 
-const readJson = (storage, key) => {
+// The reasons the server gives, and what the sign-in page says about each.
+const ENDINGS = {
+    'Session Time Out': 'expired',
+    'Session Terminated: signed in from another device': 'replaced',
+    'Signed Out': 'signedOut',
+};
+
+let checkTimer = null;
+let expiryTimer = null;
+let visibilityListener = null;
+
+const readSession = () => {
     try {
-        return JSON.parse(storage.getItem(key));
+        return JSON.parse(window.sessionStorage.getItem(SESSION_KEY));
     } catch {
         return null;
     }
 };
 
-const createSessionId = () => {
-    if (typeof crypto.randomUUID === 'function') {
-        return crypto.randomUUID();
+/**
+ * Keep the session the server started at sign-in: { id, expiresAt }.
+ */
+export const rememberServerSession = (session) => {
+    if (session?.id) {
+        window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
     }
-
-    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 };
 
-const activeSessionKey = (uid) => `${ACTIVE_SESSION_PREFIX}${uid}`;
+/**
+ * The id of this tab's session, or null.
+ */
+export const serverSessionId = () => readSession()?.id || null;
 
 /**
- * Stop watching the current browser session and discard its local marker.
+ * Forget this tab's session, after signing out.
+ */
+export const forgetServerSession = () => {
+    window.sessionStorage.removeItem(SESSION_KEY);
+};
+
+/**
+ * Stop watching the session.
  */
 export const stopBrowserSession = () => {
-    if (expirationTimer !== null) {
-        window.clearTimeout(expirationTimer);
-        expirationTimer = null;
+    window.clearInterval(checkTimer);
+    window.clearTimeout(expiryTimer);
+    checkTimer = null;
+    expiryTimer = null;
+
+    if (visibilityListener !== null) {
+        document.removeEventListener('visibilitychange', visibilityListener);
+        visibilityListener = null;
     }
-
-    if (storageListener !== null) {
-        window.removeEventListener('storage', storageListener);
-        storageListener = null;
-    }
-
-    if (currentSession !== null) {
-        const key = activeSessionKey(currentSession.uid);
-        const activeSession = readJson(window.localStorage, key);
-
-        if (activeSession?.id === currentSession.id) {
-            window.localStorage.removeItem(key);
-        }
-
-        const tabSession = readJson(window.sessionStorage, TAB_SESSION_KEY);
-
-        if (tabSession?.id === currentSession.id) {
-            window.sessionStorage.removeItem(TAB_SESSION_KEY);
-        }
-    }
-
-    currentSession = null;
 };
 
 /**
- * Enforce the session deadline and newest-login-wins within this browser.
+ * Ask the server about this tab's session every minute, at the moment it is
+ * due to expire, and whenever the tab comes back into view. Calls onEnded with
+ * 'expired', 'replaced' or 'signedOut' once the server says it has ended.
  */
 export const startBrowserSession = (user, onEnded) => {
     stopBrowserSession();
 
-    const storedSession = readJson(window.sessionStorage, TAB_SESSION_KEY);
-    const signedInAt = Date.parse(user.metadata.lastSignInTime);
-    const startedAt = Number.isFinite(signedInAt) ? signedInAt : Date.now();
-    const session = storedSession?.uid === user.uid
-        ? storedSession
-        : {
-            id: createSessionId(),
-            uid: user.uid,
-            startedAt,
-        };
+    const session = readSession();
 
-    currentSession = session;
-    window.sessionStorage.setItem(TAB_SESSION_KEY, JSON.stringify(session));
-
-    storageListener = (event) => {
-        if (event.key !== activeSessionKey(user.uid) || currentSession === null) {
-            return;
-        }
-
-        let activeSession = null;
-
-        try {
-            activeSession = event.newValue ? JSON.parse(event.newValue) : null;
-        } catch {
-            return;
-        }
-
-        if (activeSession !== null && activeSession.id !== currentSession.id) {
-            onEnded('replaced');
-        }
-    };
-
-    window.addEventListener('storage', storageListener);
-    window.localStorage.setItem(activeSessionKey(user.uid), JSON.stringify(session));
-
-    const remainingTime = session.startedAt + SESSION_DURATION - Date.now();
-
-    if (remainingTime <= 0) {
+    // A tab signed in before sessions were kept by the server has none.
+    if (! session?.id) {
         queueMicrotask(() => onEnded('expired'));
+
         return;
     }
 
-    expirationTimer = window.setTimeout(() => onEnded('expired'), remainingTime);
+    const ask = async () => {
+        const result = await checkSession(session.id);
+
+        // No answer is a blip, not an ending; the next check will tell.
+        if (result.ok && result.status === 'ended') {
+            stopBrowserSession();
+            onEnded(ENDINGS[result.reason] || 'expired');
+        }
+    };
+
+    checkTimer = window.setInterval(ask, CHECK_EVERY);
+    expiryTimer = window.setTimeout(ask, Math.max(0, session.expiresAt - Date.now()) + 1000);
+    visibilityListener = () => {
+        if (document.visibilityState === 'visible') {
+            ask();
+        }
+    };
+    document.addEventListener('visibilitychange', visibilityListener);
+    ask();
 };

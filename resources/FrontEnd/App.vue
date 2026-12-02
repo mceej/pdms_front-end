@@ -51,9 +51,11 @@ const handleAuthentication = (user) => {
 };
 
 async function handleSessionEnded(reason) {
-    sessionNotice.value = reason === 'expired'
-        ? 'Your session has expired. Please log in again.'
-        : 'Your account has been logged in from another device. Your session has been terminated.';
+    sessionNotice.value = {
+        expired: 'Your session has expired. Please log in again.',
+        replaced: 'Your account has been logged in from another device. Your session has been terminated.',
+        signedOut: 'You have been signed out. Please log in again.',
+    }[reason] || '';
 
     await signOutUser();
     currentUser.value = null;

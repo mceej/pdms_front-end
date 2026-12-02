@@ -110,6 +110,19 @@ Targets are read and saved through `public/api/targets.php`; the checks live in 
 
 Run `php scripts/check-target-rules.php` after changing a rule. `geographies` must hold the real PSGC places the forms offer; `php scripts/add-psgc-province.php` adds a province's towns and barangays.
 
+## Sign-in and sign-out log
+
+Every completed sign-in starts a session kept by the server, at `sessions/<account id>`, and is recorded in the audit log under the module **Authentication**:
+
+| Action | Activity | When |
+|---|---|---|
+| Log In | Logged in with password and OTP (or remembered device, or OTP-exempt account) | the sign-in completes in `public/api/login-otp.php` |
+| Log Out | Signed Out | the Logout button, through `public/api/session.php` |
+| Log Out | Session Time Out | the session is past its time; dated when it expired, even if the tab was closed |
+| Log Out | Session Terminated: signed in from another device | the same account signs in anywhere else |
+
+Each entry carries the time, account, role, IP address of the session's device and the session id. The browser cannot write audit entries at all. A session lasts `SESSION_HOURS` (8 by default); set `SESSION_HOURS=0.03` on the `php` service in `docker-compose.yml` to try a two-minute session. Run `php scripts/check-session-log.php` after changing `src/SessionLog.php`.
+
 ## Sample data
 
 The dashboard reads Firebase. A new database starts empty, so fill it with the sample set — 26 Region XI locations, 45 payout records and 10 targets per section:

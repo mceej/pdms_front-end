@@ -90,8 +90,8 @@
                 <thead>
                     <tr>
                         <th>Timestamp</th>
-                        <th>Name</th>
-                        <th>User Type</th>
+                        <th>User Account</th>
+                        <th>User Role</th>
                         <th>Module</th>
                         <th>Actions</th>
                         <th>Activity</th>
@@ -104,7 +104,7 @@
                     </tr>
                     <tr v-for="row in visibleRows" :key="row.id">
                         <td>{{ row.timestamp }}</td>
-                        <td>{{ row.name }}</td>
+                        <td>{{ row.account || row.name }}</td>
                         <td>{{ row.userType }}</td>
                         <td>
                             <span class="module-tag">{{ row.module }}</span>
@@ -267,15 +267,16 @@ import AppFooter from '../../components/AppFooter.vue';
 import { exportAuditLog, fetchAuditLog } from '../../data/auditLog.js';
 import { useDebounced } from '../../support/useDebounced.js';
 
-const formatMoment = (milliseconds) => {
+// Shown in the server's time zone, so everyone sees the same time for an entry.
+const formatMoment = (milliseconds, timeZone) => {
     if (!milliseconds) {
         return '';
     }
 
     const moment = new Date(milliseconds);
-    const date = moment.toLocaleDateString('en-GB').replace(/\//g, '-');
+    const date = moment.toLocaleDateString('en-GB', { timeZone }).replace(/\//g, '-');
 
-    return `${date}, ${moment.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    return `${date}, ${moment.toLocaleTimeString([], { timeZone, hour: 'numeric', minute: '2-digit' })}`;
 };
 
 const search = ref('');
@@ -377,7 +378,7 @@ const loadPage = async () => {
     loggedModules.value = result.modules;
     visibleRows.value = result.entries.map((entry) => ({
         ...entry,
-        timestamp: formatMoment(entry.at),
+        timestamp: formatMoment(entry.at, result.timezone),
     }));
 
     // Narrowing the filter can leave the page past the end of what is left.

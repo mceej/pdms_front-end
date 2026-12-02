@@ -10,6 +10,12 @@
 return [
     'viteDevServer' => getenv('VITE_DEV_SERVER') ?: '',
 
+    // Every date the server writes or shows is in this time zone.
+    'timezone' => getenv('APP_TIMEZONE') ?: 'Asia/Manila',
+
+    // How long a sign-in lasts. Set SESSION_HOURS=0.03 (about 2 minutes) to test a timeout.
+    'sessionHours' => (float) (getenv('SESSION_HOURS') ?: 8),
+
     'firebase' => [
         'projectId' => getenv('FIREBASE_PROJECT_ID') ?: 'pdmsfoxi',
         'databaseUrl' => getenv('FIREBASE_DATABASE_URL')

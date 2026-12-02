@@ -32,8 +32,8 @@ class AuditLog
     /** The heading of each column, in the order the table shows them. */
     public const HEADINGS = [
         'timestamp' => 'Timestamp',
-        'name' => 'Name',
-        'userType' => 'User Type',
+        'account' => 'User Account',
+        'userType' => 'User Role',
         'module' => 'Module',
         'action' => 'Action',
         'activity' => 'Activity',
@@ -121,10 +121,11 @@ class AuditLog
         $at = (int) ($entry['at'] ?? 0);
 
         return array_map(self::csvCell(...), [
-            // Named with its time zone, so a file read somewhere else still
-            // says when something happened rather than roughly when.
-            $at > 0 ? date('Y-m-d H:i:s T', intdiv($at, 1000)) : '',
-            (string) ($entry['name'] ?? ''),
+            // With its offset from UTC (+08:00 for Manila), so a file read
+            // somewhere else still says when something happened. An
+            // abbreviation like PST would be mistaken for US Pacific time.
+            $at > 0 ? date('Y-m-d H:i:s P', intdiv($at, 1000)) : '',
+            self::accountOf($entry),
             (string) ($entry['userType'] ?? ''),
             (string) ($entry['module'] ?? ''),
             (string) ($entry['action'] ?? ''),
@@ -265,11 +266,14 @@ class AuditLog
             'at' => (int) ($entry['at'] ?? 0),
             'uid' => (string) ($entry['uid'] ?? ''),
             'name' => (string) ($entry['name'] ?? ''),
+            'email' => (string) ($entry['email'] ?? ''),
+            'account' => self::accountOf($entry),
             'userType' => (string) ($entry['userType'] ?? ''),
             'module' => (string) ($entry['module'] ?? ''),
             'action' => (string) ($entry['action'] ?? ''),
             'activity' => (string) ($entry['activity'] ?? ''),
             'ipAddress' => (string) ($entry['ipAddress'] ?? ''),
+            'sessionId' => (string) ($entry['sessionId'] ?? ''),
         ];
 
         return $row;
@@ -287,9 +291,22 @@ class AuditLog
     private static function haystack(array $entry): string
     {
         return strtolower(
-            $entry['name'] . ' ' . $entry['userType'] . ' ' . $entry['module'] . ' '
-            . $entry['action'] . ' ' . $entry['activity'] . ' ' . $entry['ipAddress']
+            $entry['name'] . ' ' . $entry['email'] . ' ' . $entry['userType'] . ' ' . $entry['module'] . ' '
+            . $entry['action'] . ' ' . $entry['activity'] . ' ' . $entry['ipAddress'] . ' ' . $entry['sessionId']
         );
+    }
+
+    /**
+     * Who the entry is about: their email, or their name on entries written
+     * before the email was recorded.
+     *
+     * @param array<string, mixed> $entry
+     */
+    private static function accountOf(array $entry): string
+    {
+        $email = trim((string) ($entry['email'] ?? ''));
+
+        return $email !== '' ? $email : (string) ($entry['name'] ?? '');
     }
 
     /**
