@@ -45,6 +45,7 @@
             </div>
         </header>
 
+        <p v-if="loadError" class="load-error" role="alert">{{ loadError }}</p>
         <div
             class="target-table-scroll"
             role="region"
@@ -200,7 +201,7 @@
                 </label>
                 <label>
                     Target Beneficiary
-                    <input v-model="targetDraft.targetBeneficiary" type="number" min="0" step="1" required />
+                    <input v-model="targetDraft.targetBeneficiary" type="number" min="1" step="1" required />
                     <span v-if="beneficiaryError" class="field-error" role="alert">{{ beneficiaryError }}</span>
                 </label>
 
@@ -316,8 +317,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import AppFooter from '../../components/AppFooter.vue';
 import { searchableText, useDebounced } from '../../support/useDebounced.js';
-import { recordActivity } from '../../data/auditLog.js';
-import { saveTarget as persistTarget, subscribeTargets } from '../../data/targets.js';
+import { loadTargets, saveTarget as persistTarget } from '../../data/targets.js';
 import { loadPsgcProvinces, loadPsgcMunicipalities, loadPsgcBarangays } from '../../data/psgcLocations.js';
 
 const props = defineProps({
@@ -368,7 +368,7 @@ const searchQuery = useDebounced(search, 150);
 const saveError = ref('');
 const isSaving = ref(false);
 
-let unsubscribeTargets = () => {};
+const loadError = ref('');
 
 function createEmptyTarget() {
     const target = {
@@ -402,7 +402,7 @@ const draftPayoutSummary = computed(() =>
 
 const isWholeBeneficiaryTarget = computed(() => {
     const value = Number(targetDraft.value.targetBeneficiary);
-    return targetDraft.value.targetBeneficiary !== '' && Number.isInteger(value) && value >= 0;
+    return targetDraft.value.targetBeneficiary !== '' && Number.isInteger(value) && value >= 1;
 });
 
 const isFormComplete = computed(() => {
@@ -650,9 +650,9 @@ watch(() => targetDraft.value.targetBeneficiary, (value) => {
     }
 
     const number = Number(value);
-    beneficiaryError.value = Number.isInteger(number) && number >= 0
+    beneficiaryError.value = Number.isInteger(number) && number >= 1
         ? ''
-        : 'Enter a whole number of zero or more.';
+        : 'Enter a whole number of 1 or more.';
 });
 
 watch(
@@ -742,7 +742,7 @@ const saveTarget = () => {
     dateError.value = '';
 
     if (!isWholeBeneficiaryTarget.value) {
-        beneficiaryError.value = 'Enter a whole number of zero or more.';
+        beneficiaryError.value = 'Enter a whole number of 1 or more.';
         return;
     }
 
@@ -806,15 +806,7 @@ const confirmTargetSave = async () => {
         return;
     }
 
-    const where = [pendingSave.target.province, pendingSave.target.city, pendingSave.target.barangay]
-        .filter(Boolean)
-        .join(' / ') || pendingSave.target.payoutSite || 'no payout site';
-
-    recordActivity(
-        'Target Management',
-        pendingSave.isNew ? 'Add Target' : 'Edit Target',
-        `${pendingSave.isNew ? 'Added' : 'Updated'} a ${section} target for ${where}`
-    );
+    await refreshTargets();
 
     showActionNotification(pendingSave.isNew ? 'Target added successfully.' : 'Target updated successfully.');
     pendingTargetSave.value = null;
@@ -827,41 +819,51 @@ const closeFilterOnOutsidePointer = (event) => {
     }
 };
 
+const refreshTargets = async () => {
+    const result = await loadTargets(isDrmd.value ? 'DRMD' : 'CIS');
+    const list = result.ok ? result.targets : [];
+    loadError.value = result.ok ? '' : result.message;
+    targets.value = list.map((target) => ({
+        ...target,
+        ...(isDrmd.value && {
+            programType: target.programType || 'ECT',
+            assistanceType: target.assistanceType || 'Cash Relief Assistance',
+        }),
+        searchText: searchableText(
+            target.payoutType,
+            target.programType,
+            target.disasterName,
+            target.assistanceType,
+            target.payoutSite,
+            target.province,
+            target.city,
+            target.barangay
+        ),
+    }));
+    isLoading.value = false;
+};
+
 onMounted(() => {
     document.addEventListener('pointerdown', closeFilterOnOutsidePointer);
     document.addEventListener('pointerdown', closeFieldOnOutsidePointer);
-    unsubscribeTargets = subscribeTargets(isDrmd.value ? 'DRMD' : 'CIS', (list) => {
-        targets.value = list.map((target) => ({
-            ...target,
-            ...(isDrmd.value && {
-                programType: target.programType || 'ECT',
-                assistanceType: target.assistanceType || 'Cash Relief Assistance',
-            }),
-            searchText: searchableText(
-                target.payoutType,
-                target.programType,
-                target.disasterName,
-                target.assistanceType,
-                target.payoutSite,
-                target.province,
-                target.city,
-                target.barangay
-            ),
-        }));
-        isLoading.value = false;
-    });
+    refreshTargets();
 });
 onUnmounted(() => {
     document.removeEventListener('pointerdown', closeFilterOnOutsidePointer);
     document.removeEventListener('pointerdown', closeFieldOnOutsidePointer);
     window.clearTimeout(actionNotificationTimer);
-    unsubscribeTargets();
 });
 
 watch(search, () => { page.value = 1; });
 </script>
 
 <style scoped>
+.load-error {
+    margin: 0 0 12px;
+    color: #b42318;
+    font-weight: 600;
+}
+
 * { box-sizing: border-box; }
 
 .target-workspace {
