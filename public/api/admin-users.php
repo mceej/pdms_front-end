@@ -168,16 +168,13 @@ try {
             $admin->write('users/' . $accountId, $profile);
             $admin->setDisabled($accountId, $profile['status'] === 'Inactive');
 
+            // Only an RDV Focal has a section; the other roles leave it out.
+            $details = array_filter([$profile['section'] ?? '', $profile['role'], $profile['status']]);
+
             recordAudit($admin, $callerId, $caller['profile'], [
                 'module' => 'User Management',
                 'action' => 'Edit User',
-                'activity' => sprintf(
-                    'Updated %s (%s, %s, %s)',
-                    $profile['name'],
-                    $profile['section'],
-                    $profile['role'],
-                    $profile['status']
-                ),
+                'activity' => 'Updated ' . $profile['name'] . ' (' . implode(', ', $details) . ')',
             ]);
 
             respond(['uid' => $accountId, 'user' => $profile]);

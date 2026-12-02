@@ -319,7 +319,8 @@ class ServedListReader
      */
     private function readDate(string $value): ?string
     {
-        $value = trim($value);
+        // Some systems add the time, as in 2026-11-27 11:17:27. Only the day matters.
+        $value = trim((string) preg_replace('/\s+\d{1,2}:\d{2}(:\d{2})?$/', '', trim($value)));
 
         if (preg_match('#^(\d{4})-(\d{2})-(\d{2})$#', $value, $found) === 1) {
             return checkdate((int) $found[2], (int) $found[3], (int) $found[1]) ? $value : null;
@@ -329,13 +330,19 @@ class ServedListReader
             return null;
         }
 
-        [, $day, $month, $year] = $found;
+        [, $first, $second, $year] = $found;
 
-        if (! checkdate((int) $month, (int) $day, (int) $year)) {
-            return null;
+        // Day first, as the template writes it.
+        if (checkdate((int) $second, (int) $first, (int) $year)) {
+            return sprintf('%04d-%02d-%02d', $year, $second, $first);
         }
 
-        return sprintf('%04d-%02d-%02d', $year, $month, $day);
+        // Month first, as in 03-20-2026, when that is the only way it is a date.
+        if (checkdate((int) $first, (int) $second, (int) $year)) {
+            return sprintf('%04d-%02d-%02d', $year, $first, $second);
+        }
+
+        return null;
     }
 
     /**
