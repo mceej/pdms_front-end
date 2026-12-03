@@ -102,7 +102,10 @@
                     <tr v-for="user in visibleUsers" :key="user.id">
                         <td>{{ user.name }}</td>
                         <td>{{ user.email }}</td>
-                        <td>{{ user.role }}</td>
+                        <td>
+                            {{ user.role }}
+                            <span v-if="user.superAdmin" class="super-admin-tag">Super Admin</span>
+                        </td>
                         <td>{{ user.section }}</td>
                         <td>
                             <span :class="['status-label', user.status.toLowerCase()]">
@@ -111,7 +114,16 @@
                             </span>
                         </td>
                         <td class="action-col action-cell">
+                            <span
+                                v-if="user.superAdmin"
+                                class="locked-user"
+                                title="The super admin account cannot be changed."
+                                :aria-label="`${user.name} is the super admin and cannot be changed`"
+                            >
+                                <i class="pi pi-lock" aria-hidden="true"></i>
+                            </span>
                             <button
+                                v-else
                                 type="button"
                                 class="edit-user-button"
                                 :aria-label="`Edit user ${user.name}`"
@@ -647,6 +659,27 @@ watch(
 </script>
 
 <style scoped>
+.super-admin-tag {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #302b9c;
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    vertical-align: middle;
+}
+
+.locked-user {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    color: #6b6b80;
+}
+
 .status-control {
     min-width: 0;
     margin: 0;

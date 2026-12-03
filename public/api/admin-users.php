@@ -10,6 +10,11 @@
  *        Authorization: Bearer <Firebase ID token>
  *   POST /api/admin-users.php          { idToken, action, ... }
  *        action: create | update | setPassword | delete
+ *
+ * The super admin (superAdmin: true on the profile) cannot be changed here at
+ * all, by anybody, themselves included: not the role, status, section, name,
+ * email or password, and the account cannot be deleted. It is set and changed
+ * only directly in Firebase, so no administrator can lock everybody else out.
  */
 
 require_once __DIR__ . '/bootstrap.php';
@@ -113,6 +118,15 @@ function requireValidProfile(array $profile): void
 
     if ($profile['role'] === 'RDV Focal' && ! isset($profile['section'])) {
         respond(['message' => 'An RDV Focal needs an assigned section.'], 422);
+    }
+}
+
+// The super admin is left exactly as it is, whoever is asking.
+if (in_array($action, ['update', 'setPassword', 'delete'], true) && $accountId !== '') {
+    $target = $admin->read('users/' . $accountId);
+
+    if (is_array($target) && ($target['superAdmin'] ?? false) === true) {
+        respond(['message' => 'This is the super admin account. It cannot be changed here.'], 403);
     }
 }
 
