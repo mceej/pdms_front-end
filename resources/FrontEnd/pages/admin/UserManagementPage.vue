@@ -1,5 +1,8 @@
 <template>
     <section class="admin-workspace">
+        <p v-if="serverError && !showAddUserDialog && !editingUser && !confirmationAction" class="form-error page-error">
+            {{ serverError }}
+        </p>
         <header class="admin-page-header user-page-header">
             <div class="user-heading">
                 <h1>User Management</h1>
@@ -93,6 +96,9 @@
                     </tr>
                 </thead>
                 <tbody>
+                    <tr v-if="isLoading" class="table-note">
+                        <td colspan="6">Loading users…</td>
+                    </tr>
                     <tr v-for="user in visibleUsers" :key="user.id">
                         <td>{{ user.name }}</td>
                         <td>{{ user.email }}</td>
@@ -181,11 +187,11 @@
                 <h2>Add New User</h2>
                 <label>
                     Name
-                    <input v-model="newUser.name" required />
+                    <input v-model="newUser.name" placeholder="Name" required />
                 </label>
                 <label>
                     Email
-                    <input v-model="newUser.email" type="email" required />
+                    <input v-model="newUser.email" type="email" placeholder="Email" required />
                 </label>
                 <label>
                     User Role
@@ -213,6 +219,7 @@
                     <input v-model="newUser.confirmPassword" type="password" required />
                 </label>
                 <p v-if="passwordMismatch" class="form-error">Passwords do not match.</p>
+                <p v-if="serverError" class="form-error">{{ serverError }}</p>
                 <div class="dialog-actions">
                     <button
                         type="button"
@@ -221,7 +228,7 @@
                     >
                         Cancel
                     </button>
-                    <button type="submit" class="submit-button">Add User</button>
+                    <button type="submit" class="submit-button" :disabled="isSaving">Add User</button>
                 </div>
             </form>
         </div>
@@ -259,46 +266,39 @@
                     </select>
                 </label>
                 <label>
-                    Old Password
-                    <input v-model="editDraft.oldPassword" type="password" />
-                </label>
-                <label>
-                    New Password
-                    <input v-model="editDraft.newPassword" type="password" />
+                    New Password <span class="field-note">leave blank to keep the current one</span>
+                    <input v-model="editDraft.newPassword" type="password" autocomplete="new-password" />
                 </label>
                 <label>
                     Confirm Password
-                    <input v-model="editDraft.confirmPassword" type="password" />
+                    <input v-model="editDraft.confirmPassword" type="password" autocomplete="new-password" />
                 </label>
-                <fieldset class="status-switch">
+                <fieldset class="status-control" :disabled="isSaving">
                     <legend>Edit Status</legend>
-                    <div class="status-choice" role="group" aria-label="Edit user status">
-                        <button
+                    <div class="status-options" :class="{ 'is-active': editDraft.status === 'Active' }">
+                        <span class="selection-indicator" aria-hidden="true"></span>
+                        <Button
+                            v-for="status in ['Inactive', 'Active']"
+                            :key="status"
                             type="button"
-                            class="inactive-choice"
-                            :class="{ selected: editDraft.status === 'Inactive' }"
-                            :aria-pressed="editDraft.status === 'Inactive'"
-                            @click="editDraft.status = 'Inactive'"
+                            class="status-option"
+                            :class="{ selected: editDraft.status === status }"
+                            :aria-pressed="editDraft.status === status"
+                            :disabled="isSaving"
+                            @click="editDraft.status = status"
                         >
-                            Inactive
-                        </button>
-                        <button
-                            type="button"
-                            class="active-choice"
-                            :class="{ selected: editDraft.status === 'Active' }"
-                            :aria-pressed="editDraft.status === 'Active'"
-                            @click="editDraft.status = 'Active'"
-                        >
-                            Active
-                        </button>
+                            <i :class="['pi', status === 'Active' ? 'pi-check-circle' : 'pi-ban']" aria-hidden="true"></i>
+                            <span>{{ status }}</span>
+                        </Button>
                     </div>
                 </fieldset>
                 <p v-if="editPasswordError" class="form-error">{{ editPasswordError }}</p>
+                <p v-if="serverError" class="form-error">{{ serverError }}</p>
                 <div class="dialog-actions">
                     <button type="button" class="cancel-button" @click="cancelEditUser">
                         Cancel
                     </button>
-                    <button type="submit" class="submit-button">Save Changes</button>
+                    <button type="submit" class="submit-button" :disabled="isSaving">Save Changes</button>
                 </div>
             </form>
         </div>
@@ -321,6 +321,7 @@
                     <button
                         type="button"
                         :class="confirmationAction.type === 'delete' ? 'delete-button' : 'submit-button'"
+                        :disabled="isSaving"
                         @click="confirmAction"
                     >
                         {{ confirmationButtonLabel }}
@@ -335,6 +336,14 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import AppFooter from '../../components/AppFooter.vue';
+import {
+    createUser,
+    deleteUser,
+    fetchUsers,
+    setUserPassword,
+    updateUser,
+} from '../../data/users.js';
+import { searchableText, useDebounced } from '../../support/useDebounced.js';
 
 const search = ref('');
 const page = ref(1);
@@ -368,174 +377,41 @@ const newUser = ref({
 });
 const editDraft = ref({});
 const isSectionRequired = (role) => role === 'RDV Focal';
-const users = ref([
-    {
-        id: 1,
-        name: 'Mikaella Summer',
-        email: 'msorgonia@gmail.com',
-        section: 'CIS',
-        role: 'MANCOM',
-        status: 'Active',
-    },
-    {
-        id: 2,
-        name: 'Oliver Orano',
-        email: 'oorano@gmail.com',
-        section: 'DRMD',
-        role: 'RDV Focal',
-        status: 'Inactive',
-    },
-    {
-        id: 3,
-        name: 'Michael John',
-        email: 'mjohn@gmail.com',
-        section: 'DRMD',
-        role: 'MANCOM',
-        status: 'Active',
-    },
-    {
-        id: 4,
-        name: 'Benedict Solo',
-        email: 'solob@gmail.com',
-        section: 'CIS',
-        role: 'ADMIN',
-        status: 'Active',
-    },
-    {
-        id: 5,
-        name: 'John Carlo',
-        email: 'hellomorre@gmail.com',
-        section: 'DRMD',
-        role: 'RDV Focal',
-        status: 'Active',
-    },
-    {
-        id: 6,
-        name: 'Raymund Rai',
-        email: 'rrgo@gmail.com',
-        section: 'CIS',
-        role: 'MANCOM',
-        status: 'Active',
-    },
-    {
-        id: 7,
-        name: 'Mikaella Summer',
-        email: 'msorgonia@gmail.com',
-        section: 'CIS',
-        role: 'MANCOM',
-        status: 'Active',
-    },
-    {
-        id: 8,
-        name: 'Mikaella Summer',
-        email: 'msorgonia@gmail.com',
-        section: 'CIS',
-        role: 'MANCOM',
-        status: 'Active',
-    },
-    {
-        id: 9,
-        name: 'Mikaella Summer',
-        email: 'msorgonia@gmail.com',
-        section: 'CIS',
-        role: 'MANCOM',
-        status: 'Active',
-    },
-    {
-        id: 10,
-        name: 'Mikaella Summer',
-        email: 'msorgonia@gmail.com',
-        section: 'CIS',
-        role: 'MANCOM',
-        status: 'Active',
-    },
-    {
-        id: 11,
-        name: 'Sample User 11',
-        email: 'sample11@example.com',
-        section: 'CIS',
-        role: 'MANCOM',
-        status: 'Active',
-    },
-    {
-        id: 12,
-        name: 'Sample User 12',
-        email: 'sample12@example.com',
-        section: 'DRMD',
-        role: 'RDV Focal',
-        status: 'Active',
-    },
-    {
-        id: 13,
-        name: 'Sample User 13',
-        email: 'sample13@example.com',
-        section: 'CIS',
-        role: 'ADMIN',
-        status: 'Inactive',
-    },
-    {
-        id: 14,
-        name: 'Sample User 14',
-        email: 'sample14@example.com',
-        section: 'DRMD',
-        role: 'MANCOM',
-        status: 'Active',
-    },
-    {
-        id: 15,
-        name: 'Sample User 15',
-        email: 'sample15@example.com',
-        section: 'CIS',
-        role: 'RDV Focal',
-        status: 'Active',
-    },
-    {
-        id: 16,
-        name: 'Sample User 16',
-        email: 'sample16@example.com',
-        section: 'DRMD',
-        role: 'MANCOM',
-        status: 'Inactive',
-    },
-    {
-        id: 17,
-        name: 'Sample User 17',
-        email: 'sample17@example.com',
-        section: 'CIS',
-        role: 'ADMIN',
-        status: 'Active',
-    },
-    {
-        id: 18,
-        name: 'Sample User 18',
-        email: 'sample18@example.com',
-        section: 'DRMD',
-        role: 'RDV Focal',
-        status: 'Active',
-    },
-    {
-        id: 19,
-        name: 'Sample User 19',
-        email: 'sample19@example.com',
-        section: 'CIS',
-        role: 'MANCOM',
-        status: 'Inactive',
-    },
-    {
-        id: 20,
-        name: 'Sample User 20',
-        email: 'sample20@example.com',
-        section: 'DRMD',
-        role: 'ADMIN',
-        status: 'Active',
-    },
-]);
+const users = ref([]);
+const isLoading = ref(true);
+const isSaving = ref(false);
+const serverError = ref('');
+const searchQuery = useDebounced(search, 150);
+
+/**
+ * Load the list from the server.
+ *
+ * The page used to watch the users branch and redraw whenever it changed. It
+ * asks for the list instead, because the branch is no longer readable from a
+ * browser — and only this page changes accounts, so it knows when to ask again.
+ */
+const loadUsers = async () => {
+    const result = await fetchUsers();
+
+    isLoading.value = false;
+
+    if (! result.ok) {
+        serverError.value = result.message;
+
+        return;
+    }
+
+    serverError.value = '';
+    users.value = result.users.map((user) => ({
+        ...user,
+        searchText: searchableText(user.name, user.email, user.section, user.role, user.status),
+    }));
+};
 
 const filteredUsers = computed(() => {
-    const query = search.value.trim().toLowerCase();
+    const query = searchQuery.value.trim().toLowerCase();
     return users.value.filter((user) => {
-        const searchableFields = [user.name, user.email, user.section, user.role, user.status];
-        const matchesQuery = !query || searchableFields.join(' ').toLowerCase().includes(query);
+        const matchesQuery = !query || user.searchText.includes(query);
         const matchesSection =
             selectedSections.value.length === 0 || selectedSections.value.includes(user.section);
         const matchesRole =
@@ -580,14 +456,16 @@ const confirmationIcon = computed(() =>
     confirmationAction.value?.type === 'delete' ? 'pi pi-trash' : 'pi pi-exclamation-circle',
 );
 
-const addUser = () => {
+const addUser = async () => {
     if (newUser.value.password !== newUser.value.confirmPassword) {
         passwordMismatch.value = true;
         return;
     }
 
-    users.value.unshift({
-        id: Date.now(),
+    isSaving.value = true;
+    serverError.value = '';
+
+    const result = await createUser({
         name: newUser.value.name,
         email: newUser.value.email,
         section: newUser.value.section,
@@ -595,6 +473,14 @@ const addUser = () => {
         status: 'Active',
         password: newUser.value.password,
     });
+
+    isSaving.value = false;
+
+    if (!result.ok) {
+        serverError.value = result.message;
+        return;
+    }
+
     newUser.value = {
         name: '',
         email: '',
@@ -605,18 +491,23 @@ const addUser = () => {
     };
     passwordMismatch.value = false;
     showAddUserDialog.value = false;
+    await loadUsers();
 };
 
 const openAddUserDialog = () => {
     passwordMismatch.value = false;
+    serverError.value = '';
     showAddUserDialog.value = true;
 };
 
-const applyFilters = () => {
+watch([draftSections, draftRoles], () => {
     selectedSections.value = [...draftSections.value];
     selectedRoles.value = [...draftRoles.value];
-    filterOpen.value = false;
     page.value = 1;
+}, { deep: true });
+
+const applyFilters = () => {
+    filterOpen.value = false;
 };
 
 const clearFilters = () => {
@@ -635,12 +526,12 @@ const beginEditUser = (user) => {
         section: user.section,
         role: user.role,
         status: user.status,
-        oldPassword: '',
         newPassword: '',
         confirmPassword: '',
     };
     passwordMismatch.value = false;
     editPasswordError.value = '';
+    serverError.value = '';
 };
 
 const cancelEditUser = () => {
@@ -650,18 +541,9 @@ const cancelEditUser = () => {
 
 const saveUserEdit = () => {
     const isChangingPassword = [
-        editDraft.value.oldPassword,
         editDraft.value.newPassword,
         editDraft.value.confirmPassword,
     ].some(Boolean);
-
-    if (
-        isChangingPassword
-        && (!editDraft.value.oldPassword || !editDraft.value.newPassword || !editDraft.value.confirmPassword)
-    ) {
-        editPasswordError.value = 'Complete all password fields to change the password.';
-        return;
-    }
 
     if (isChangingPassword && editDraft.value.newPassword !== editDraft.value.confirmPassword) {
         editPasswordError.value = 'New password and confirmation do not match.';
@@ -669,6 +551,7 @@ const saveUserEdit = () => {
     }
 
     editPasswordError.value = '';
+    serverError.value = '';
     confirmationAction.value = {
         type: 'edit',
         user: editingUser.value,
@@ -684,30 +567,57 @@ const showActionNotification = (message) => {
     }, 3500);
 };
 
-const confirmAction = () => {
+const confirmAction = async () => {
     const action = confirmationAction.value;
     if (!action) return;
 
+    isSaving.value = true;
+    serverError.value = '';
+    let result;
+
     if (action.type === 'edit') {
-        Object.assign(action.user, {
+        result = await updateUser(action.user.uid, {
             name: action.draft.name,
             email: action.draft.email,
             section: action.draft.section,
             role: action.draft.role,
             status: action.draft.status,
         });
-        if (action.draft.newPassword) {
-            action.user.password = action.draft.newPassword;
+
+        if (result.ok && action.draft.newPassword) {
+            result = await setUserPassword(action.user.uid, action.draft.newPassword);
         }
+    } else if (action.type === 'delete') {
+        result = await deleteUser(action.user.uid);
+    } else {
+        result = await updateUser(action.user.uid, {
+            name: action.user.name,
+            section: action.user.section,
+            role: action.user.role,
+            status: action.nextStatus === 'Deactivate' ? 'Inactive' : 'Active',
+        });
+    }
+
+    isSaving.value = false;
+
+    if (!result.ok) {
+        serverError.value = result.message;
+        confirmationAction.value = null;
+        return;
+    }
+
+    await loadUsers();
+
+    if (action.type === 'edit') {
         cancelEditUser();
         showActionNotification('User updated successfully.');
     } else if (action.type === 'delete') {
-        users.value = users.value.filter((user) => user.id !== action.user.id);
         page.value = Math.min(page.value, pageCount.value);
         showActionNotification('User deleted successfully.');
     } else {
-        action.user.status = action.nextStatus === 'Deactivate' ? 'Inactive' : 'Active';
-        showActionNotification(`User ${action.user.status.toLowerCase()} successfully.`);
+        showActionNotification(
+            `User ${action.nextStatus === 'Deactivate' ? 'deactivated' : 'activated'} successfully.`
+        );
     }
 
     confirmationAction.value = null;
@@ -721,6 +631,7 @@ const closeFilterOnOutsidePointer = (event) => {
 
 onMounted(() => {
     document.addEventListener('pointerdown', closeFilterOnOutsidePointer);
+    loadUsers();
 });
 onUnmounted(() => {
     document.removeEventListener('pointerdown', closeFilterOnOutsidePointer);
@@ -736,6 +647,81 @@ watch(
 </script>
 
 <style scoped>
+.status-control {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.status-control legend {
+    margin-bottom: 8px;
+    color: #39465a;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.status-options {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 320px;
+    padding: 5px;
+    border: 1px solid #dfe3ec;
+    border-radius: 30px;
+    background: #f0f2f7;
+}
+
+.selection-indicator {
+    position: absolute;
+    inset: 5px auto 5px 5px;
+    width: calc((100% - 10px) / 2);
+    border-radius: 24px;
+    background: #586174;
+    box-shadow: 0 3px 8px rgb(31 41 55 / 18%);
+    transition: transform 220ms ease, background-color 220ms ease;
+}
+
+.is-active .selection-indicator {
+    transform: translateX(100%);
+    background: #302b9c;
+}
+
+.status-option {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 24px;
+    background: transparent;
+    color: #586174;
+    cursor: pointer;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    transition: color 180ms ease, background-color 180ms ease, transform 150ms ease;
+}
+
+.status-option.selected { color: #fff; }
+.status-option:not(.selected):hover:not(:disabled) { background: rgb(48 43 156 / 8%); color: #302b9c; }
+.status-option:active:not(:disabled) { transform: scale(0.96); }
+.status-option:focus-visible { outline: 3px solid #8e89e5; outline-offset: 2px; }
+.status-control:disabled { opacity: 0.65; }
+.status-option:disabled { cursor: wait; }
+
+@media (prefers-reduced-motion: reduce) {
+    .selection-indicator, .status-option { transition: none; }
+}
+
+.add-user-dialog input::placeholder {
+    color: #9ca3af;
+    opacity: 1;
+}
+
 * {
     box-sizing: border-box;
 }
@@ -1033,10 +1019,10 @@ watch(
 }
 
 .users-table th:nth-child(1) { width: 18%; }
-.users-table th:nth-child(2) { width: 24%; }
+.users-table th:nth-child(2) { width: 21%; }
 .users-table th:nth-child(3) { width: 15%; }
 .users-table th:nth-child(4) { width: 21%; }
-.users-table th:nth-child(5) { width: 12%; }
+.users-table th:nth-child(5) { width: 9%; }
 
 .admin-table th {
     position: sticky;
@@ -1213,6 +1199,21 @@ watch(
     border: 1px solid #cfd8e5;
     border-radius: 4px;
     font: inherit;
+    font-weight: 300
+}
+
+.add-user-dialog select,
+.management-dialog select {
+    width: 100%;
+    padding-right: 38px;
+    appearance: none;
+    -webkit-appearance: none;
+    background-color: #fff;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23516074' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E");
+    background-position: right 16px center;
+    background-repeat: no-repeat;
+    background-size: 10px 7px;
+    cursor: pointer;
 }
 
 .form-field-row {
@@ -1237,90 +1238,7 @@ watch(
     background-size: 10px 7px;
 }
 
-.status-switch {
-    margin: 0;
-    padding: 0;
-    border: 0;
-}
 
-.status-switch legend {
-    margin-bottom: 6px;
-    color: #39465a;
-    font-size: 14px;
-    font-weight: 600;
-}
-
-.status-choice {
-    display: inline-flex;
-    overflow: hidden;
-    padding: 3px;
-    border: 0;
-    border-radius: 30px;
-    background: #e1e3e7;
-    box-shadow: 0 2px 5px rgb(15 23 42 / 10%);
-}
-
-.status-choice button {
-    min-width: 106px;
-    min-height: 38px;
-    padding: 0 18px;
-    border: 0;
-    border-radius: 25px;
-    background: transparent;
-    cursor: pointer;
-    font: inherit;
-    font-size: 14px;
-    font-weight: 700;
-    transition: background-color 180ms ease, color 180ms ease, transform 160ms ease;
-}
-
-.status-choice .inactive-choice {
-    color: #a10e0e;
-}
-
-.status-choice .active-choice {
-    color: #137238;
-}
-
-.status-choice button:active {
-    transform: scale(0.95);
-}
-
-.status-choice .inactive-choice.selected {
-    background: #942020;
-    color: #fff;
-    animation: status-choice-pop 220ms ease-out;
-}
-
-.status-choice .active-choice.selected {
-    background: #13863b;
-    color: #fff;
-    animation: status-choice-pop 220ms ease-out;
-}
-
-.status-choice button:focus-visible {
-    position: relative;
-    z-index: 1;
-    outline: 3px solid rgb(48 43 156 / 32%);
-    outline-offset: -3px;
-}
-
-@keyframes status-choice-pop {
-    0% { filter: brightness(1.25); }
-    100% { filter: brightness(1); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .status-choice,
-    .status-choice button {
-        transition: none;
-    }
-
-    .status-choice .inactive-choice.selected,
-    .status-choice .active-choice.selected {
-        animation: none;
-    }
-}
 
 .dialog-actions {
     display: flex;
@@ -1353,6 +1271,20 @@ watch(
     margin: -6px 0 0;
     color: #c73535;
     font-size: 12px;
+}
+
+.page-error {
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: #fdecec;
+    font-size: 13px;
+}
+
+.field-note {
+    color: #6b7280;
+    font-size: 11px;
+    font-weight: 400;
 }
 
 .confirmation-dialog {
@@ -1445,5 +1377,12 @@ watch(
         grid-template-columns: 1fr;
     }
 
+}
+
+.table-note td {
+    padding: 22px 16px;
+    color: #6b7280;
+    font-size: 13px;
+    text-align: center;
 }
 </style>

@@ -1,6 +1,6 @@
 <template>
     <footer :class="['app-footer', `app-footer--${variant}`]">
-        <p>Ⓒ 2026 Department of Social Welfare and Development - Field Office XI. All Rights Reserved.</p>
+        <p>© 2026 Students of Mapúa Malayan Colleges Mindanao. All rights reserved.</p>
     </footer>
 </template>
 

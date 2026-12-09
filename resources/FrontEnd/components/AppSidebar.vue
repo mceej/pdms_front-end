@@ -1,7 +1,5 @@
-
 <template>
     <aside ref="sidebarRoot" :class="['role-sidebar', { expanded: sidebarExpanded }]" @click="toggleOnBlankArea">
->>>>>>> a2d4feaea0397b58e880a9277f05945a2bba0d54
         <div class="sidebar-brand">
             <img src="/logo/dswdsidebarlogo.png" alt="DSWD logo" />
             <span v-if="sidebarExpanded">DSWD Assist Track</span>
