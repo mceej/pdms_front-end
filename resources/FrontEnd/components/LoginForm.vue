@@ -1,15 +1,24 @@
 <template>
-    <form class="login-form" @submit.prevent="login">
+    <OtpVerificationForm
+        v-if="pendingUser"
+        :masked-email="otpDetails.maskedEmail"
+        :expires-in="otpDetails.expiresIn"
+        @cancel="cancelOtp"
+        @verified="completeOtp"
+    />
+
+    <form v-else class="login-form" @submit.prevent="login">
         <div class="form-group">
-            <label for="username">Username</label>
+            <label for="email">Email</label>
             <input
-                id="username"
-                v-model="username"
-                type="text"
-                placeholder="Username"
-                :class="{ 'input-error': errors.username }"
+                id="email"
+                v-model="email"
+                type="email"
+                placeholder="Email"
+                autocomplete="username"
+                :class="{ 'input-error': errors.email }"
             />
-            <p v-if="errors.username" class="error-text">The username field is required.</p>
+            <p v-if="errors.email" class="error-text">The email field is required.</p>
         </div>
 
         <div class="form-group">
@@ -19,14 +28,13 @@
                 v-model="password"
                 type="password"
                 placeholder="Password"
+                autocomplete="current-password"
                 :class="{ 'input-error': errors.password }"
             />
             <p v-if="errors.password" class="error-text">The password field is required.</p>
         </div>
 
-        <p v-if="errors.credentials" class="error-text">
-            Invalid demo account. Use admin, mancom, rdv_cis, or rdv_dbrm with password 123.
-        </p>
+        <p v-if="signInError" class="error-text">{{ signInError }}</p>
 
         <div class="form-options">
             <label class="checkbox-label">
@@ -40,7 +48,7 @@
             <p v-if="errors.privacyPolicy" class="error-text">You must agree to the Privacy Policy.</p>
         </div>
 
-        <button type="submit">Login</button>
+        <button type="submit" :disabled="isSigningIn">Login</button>
 
         <p class="help-text">
             Need help? Send a ticket at
@@ -51,34 +59,65 @@
 
 <script setup>
 import { reactive, ref } from 'vue';
+import { markOtpVerified, signIn, signOutUser } from '../auth/session.js';
+import OtpVerificationForm from './OtpVerificationForm.vue';
 
-const emit = defineEmits(['authenticated']);
-const username = ref('');
+const emit = defineEmits(['authenticated', 'stageChanged']);
+const email = ref('');
 const password = ref('');
 const hasAgreedToPrivacyPolicy = ref(false);
-const errors = reactive({ username: false, password: false, privacyPolicy: false, credentials: false });
-const demoAccounts = {
-    admin: 'admin',
-    mancom: 'mancom',
-    rdv_cis: 'rdv-cis',
-    rdv_dbrm: 'rdv-dbrm',
-};
+const errors = reactive({ email: false, password: false, privacyPolicy: false });
+const signInError = ref('');
+const isSigningIn = ref(false);
+const pendingUser = ref(null);
+const otpDetails = reactive({ maskedEmail: '', expiresIn: 300 });
 
-const login = () => {
-    errors.username = !username.value;
+const login = async () => {
+    errors.email = !email.value;
     errors.password = !password.value;
     errors.privacyPolicy = !hasAgreedToPrivacyPolicy.value;
-    errors.credentials = false;
+    signInError.value = '';
 
-    if (!errors.username && !errors.password && !errors.privacyPolicy) {
-        const role = demoAccounts[username.value.trim().toLowerCase()];
-        if (!role || password.value !== '123') {
-            errors.credentials = true;
-            return;
-        }
-
-        emit('authenticated', role);
+    if (errors.email || errors.password || errors.privacyPolicy) {
+        return;
     }
+
+    isSigningIn.value = true;
+
+    const result = await signIn(email.value.trim(), password.value);
+
+    isSigningIn.value = false;
+
+    if (result.otpRequired) {
+        pendingUser.value = result.user;
+        otpDetails.maskedEmail = result.maskedEmail;
+        otpDetails.expiresIn = result.expiresIn;
+        password.value = '';
+        emit('stageChanged', 'otp');
+        return;
+    }
+
+    if (result.user) {
+        emit('authenticated', result.user);
+        return;
+    }
+
+    signInError.value = result.error;
+    password.value = '';
+};
+
+const completeOtp = () => {
+    markOtpVerified(pendingUser.value.uid);
+    emit('authenticated', pendingUser.value);
+    pendingUser.value = null;
+    emit('stageChanged', 'login');
+};
+
+const cancelOtp = async () => {
+    await signOutUser();
+    pendingUser.value = null;
+    password.value = '';
+    emit('stageChanged', 'login');
 };
 </script>
 
@@ -148,6 +187,11 @@ button {
     cursor: pointer;
     font-size: 15px;
     font-weight: 600;
+}
+
+button:disabled {
+    opacity: 0.7;
+    cursor: progress;
 }
 
 button:hover {

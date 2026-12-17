@@ -28,7 +28,24 @@
           <span class="date-placeholder">To</span>
           <input :value="dateTo" type="date" aria-label="Progress end date" @change="onManualDate('update:dateTo', $event.target.value)" />
         </div>
-        <button type="button" class="apply-filter" @click="emit('apply')">Apply</button>
+        <div v-if="dateFrom || dateTo" class="date-actions">
+          <button
+            type="button"
+            class="apply-filter"
+            :title="hasPendingRange ? 'Apply the dates you picked' : 'Dates are already applied'"
+            @click="emit('apply')"
+          >
+            Apply
+          </button>
+          <button
+            type="button"
+            class="clear-range"
+            title="Show every date again"
+            @click="emit('clear')"
+          >
+            Clear
+          </button>
+        </div>
       </div>
     </div>
 
@@ -78,7 +95,7 @@
         </div>
         <div v-if="!comparisonRows.length" class="chart-state">No payout records found for the selected filters.</div>
         <div v-else class="stacked-bars">
-          <div v-for="row in comparisonRows" :key="row.id || row.name" class="stacked-row">
+          <div v-for="row in visibleComparisonRows" :key="row.id || row.name" class="stacked-row">
             <strong>{{ row.name }}</strong>
             <div class="stacked-track">
               <span class="stacked-paid" :style="{ width: `${row.progress || 0}%` }"></span>
@@ -87,6 +104,16 @@
             <small>{{ row.progress || 0 }}%<br>{{ formatNumber(row.paid) }}/{{ formatNumber(row.target) }}</small>
           </div>
         </div>
+        <Paginator
+          v-if="activeLevel === 'barangay' && comparisonRows.length > barangaysPerPage"
+          v-model:first="firstBarangay"
+          :rows="barangaysPerPage"
+          :total-records="comparisonRows.length"
+          template="PrevPageLink CurrentPageReport NextPageLink"
+          current-page-report-template="{first}–{last} of {totalRecords} barangays"
+          class="barangay-pagination"
+          aria-label="Barangay progress pages"
+        />
       </section>
     </div>
   </section>
@@ -94,9 +121,11 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue';
+import Paginator from 'primevue/paginator';
 
 const props = defineProps({
   comparisonRows: { type: Array, default: () => [] },
+  hasPendingRange: { type: Boolean, default: false },
   dateFrom: { type: String, default: '' },
   dateTo: { type: String, default: '' },
   dashboardProgress: { type: Number, default: 0 },
@@ -108,9 +137,27 @@ const props = defineProps({
   scopeName: { type: String, default: '' },
   extraStat: { type: Object, default: null },
 });
-const emit = defineEmits(['update:dateFrom', 'update:dateTo', 'apply']);
+const emit = defineEmits(['update:dateFrom', 'update:dateTo', 'apply', 'clear']);
 
-const activeQuickFilter = ref(7);
+const barangaysPerPage = 10;
+const firstBarangay = ref(0);
+const visibleComparisonRows = computed(() => (
+  props.activeLevel === 'barangay'
+    ? props.comparisonRows.slice(firstBarangay.value, firstBarangay.value + barangaysPerPage)
+    : props.comparisonRows
+));
+
+watch([
+  () => props.comparisonRows,
+  () => props.activeLevel,
+  () => props.scopeName,
+], () => {
+  firstBarangay.value = 0;
+});
+
+/* ---------- Quick filter (Last 7 / 30 Days) ---------- */
+// Nothing is filtered when the page opens, so no quick range is active.
+const activeQuickFilter = ref(null);
 let settingViaQuickFilter = false;
 
 const toISODate = (d) => d.toISOString().slice(0, 10);
@@ -123,6 +170,7 @@ const applyQuickFilter = (days) => {
   from.setDate(to.getDate() - (days - 1));
   emit('update:dateFrom', toISODate(from));
   emit('update:dateTo', toISODate(to));
+  emit('apply');
 };
 
 const onManualDate = (eventName, value) => {
@@ -133,6 +181,12 @@ const onManualDate = (eventName, value) => {
 watch([() => props.dateFrom, () => props.dateTo], () => {
   if (settingViaQuickFilter) {
     settingViaQuickFilter = false;
+    return;
+  }
+
+  // Dates cleared means no quick range is in force either.
+  if (!props.dateFrom && !props.dateTo) {
+    activeQuickFilter.value = null;
   }
 });
 
@@ -257,9 +311,9 @@ const formatPercent = (value) => `${Number(Number(value).toFixed(2))}%`;
   min-width: 140px;
   height: 40px;
   padding: 6px 20px;
-  border: 1.5px solid #181A7E;
+  border: 1px solid #d1d5db;
   border-radius: 6px;
-  color: #2e3192;
+  color: #4b5563;
   font-size: 0.85rem;
   font-weight: 600;
   box-sizing: border-box;
@@ -269,28 +323,29 @@ const formatPercent = (value) => `${Number(Number(value).toFixed(2))}%`;
 }
 
 .quick-filter:hover {
-  background: #eef2ff;
-  box-shadow: 0 2px 6px rgba(21, 42, 132, 0.15);
+  background: #f3f4f6;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
 }
 
 .quick-filter.active {
-  background: #2e3192;
-  color: #fff;
-  box-shadow: 0 2px 6px rgba(21, 42, 132, 0.22);
+  background: #e5e7eb;
+  color: #1f2937;
+  border-color: #d1d5db;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
 }
 
 .quick-filter.active:hover {
-  background: #12145f;
+  background: #d9dce1;
 }
 
 .overview-filters input {
   width: 200px;
   height: 40px;
   padding: 10px;
-  border: 1.4px solid #181A7E;
+  border: 1px solid #d1d5db;
   border-radius: 6px;
   background: #fff;
-  color: #26366e;
+  color: #4b5563;
   font-size: 0.85rem;
   box-sizing: border-box;
 }
@@ -313,18 +368,23 @@ const formatPercent = (value) => `${Number(Number(value).toFixed(2))}%`;
 
 .date-field.empty .date-placeholder { display: block; }
 .date-field.empty input { color: transparent; }
-.date-field.empty input:focus { color: #26366e; }
+.date-field.empty input:focus { color: #4b5563; }
 .date-field.empty:focus-within .date-placeholder { display: none; }
 
 .apply-filter {
   min-width: 90px;
-  border-radius: 6px;
-  background: #2e3192;
-  color: #fff;
-  border-color: #2e3192;
 }
 
-.apply-filter:hover { background: #12145f; }
+.apply-filter:hover,
+.clear-range:hover {
+  background: #f3f4f6;
+}
+
+.date-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 
 .chart-layout {
   display: grid;
@@ -367,11 +427,7 @@ const formatPercent = (value) => `${Number(Number(value).toFixed(2))}%`;
   width: var(--donut-size);
   height: var(--donut-size);
   border-radius: 50%;
-<<<<<<< HEAD
   background: conic-gradient(#d93f2f 0 var(--paid-angle, 0deg), #2e3192 var(--paid-angle, 0deg) 360deg);
-=======
-  background: conic-gradient(#D93F2F 0 var(--paid-angle, 0deg), #2E3192 var(--paid-angle, 0deg) 360deg);
->>>>>>> a2d4feaea0397b58e880a9277f05945a2bba0d54
 }
 
 .donut-hole { width: var(--hole-size); height: var(--hole-size); border-radius: 50%; background: #fff; }
@@ -432,13 +488,8 @@ const formatPercent = (value) => `${Number(Number(value).toFixed(2))}%`;
 .legend-empty { color: #a1a1a1; font-size: 0.78rem; align-self: center; }
 
 .legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
-<<<<<<< HEAD
 .paid-dot { background: #2e3192; }
 .remaining-dot { background: #d93f2f; }
-=======
-.paid-dot { background: #2E3192; }
-.remaining-dot { background: #ee1c25; }
->>>>>>> a2d4feaea0397b58e880a9277f05945a2bba0d54
 .extra-dot { background: #25a269; }
 
 .chart-card-heading { display: flex; justify-content: space-between; gap: 12px; }
@@ -447,6 +498,7 @@ const formatPercent = (value) => `${Number(Number(value).toFixed(2))}%`;
 .stacked-legend span { display: inline-flex; align-items: center; gap: 5px; }
 
 .stacked-bars { display: grid; gap: 14px; margin-top: 24px; }
+.barangay-pagination { margin-top: 20px; }
 
 .stacked-row {
   display: grid;
@@ -457,13 +509,8 @@ const formatPercent = (value) => `${Number(Number(value).toFixed(2))}%`;
 
 .stacked-row > strong { color: #606060; font-size: 0.72rem; }
 .stacked-track { display: flex; height: 28px; overflow: hidden; background: #ee1c25; }
-<<<<<<< HEAD
 .stacked-paid { background: #2e3192; }
 .stacked-remaining { background: #d93f2f; }
-=======
-.stacked-paid { background: #2E3192; }
-.stacked-remaining { background: #D93F2F; }
->>>>>>> a2d4feaea0397b58e880a9277f05945a2bba0d54
 .stacked-row > small { color: #4b4b4b; font-size: 0.62rem; line-height: 1.4; }
 .chart-state { padding: 80px 10px; color: #607897; text-align: center; font-size: 0.82rem; }
 
@@ -478,4 +525,21 @@ const formatPercent = (value) => `${Number(Number(value).toFixed(2))}%`;
   .donut { --donut-size: 180px; --hole-size: 102px; }
   .donut-label { font-size: 0.7rem; }
 }
+
+.clear-range {
+  min-width: 76px;
+  height: 40px;
+  padding: 6px 16px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  color: #4b5563;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  box-sizing: border-box;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
 </style>

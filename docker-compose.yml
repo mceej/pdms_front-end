@@ -6,6 +6,10 @@ services:
     environment:
       # Remove this line to serve the built files from public/build instead.
       VITE_DEV_SERVER: http://localhost:5173
+      OTP_FROM_ADDRESS: ${OTP_FROM_ADDRESS:-}
+      OTP_SMTP_URL: ${OTP_SMTP_URL:-}
+      OTP_SMTP_USERNAME: ${OTP_SMTP_USERNAME:-}
+      OTP_SMTP_PASSWORD: ${OTP_SMTP_PASSWORD:-}
     ports:
       - "8000:8000"
     volumes:
